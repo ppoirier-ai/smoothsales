@@ -1,0 +1,2 @@
+# smoothsales
+Automated Sale pipeline
