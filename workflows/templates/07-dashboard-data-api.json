@@ -1,0 +1,458 @@
+{
+  "name": "smoothsales · __CLIENT_ID__ · 07 Dashboard data API",
+  "nodes": [
+    {
+      "id": "dff8a49e-6653-5721-a23c-18cc13d268b6",
+      "name": "Dashboard data",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "ss/__CLIENT_ID__/dashboard/__DASH_TOKEN__",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "0a97c9f1-2967-5584-8da6-8a3d1f590f3e"
+    },
+    {
+      "id": "4e56fbc0-f38a-5484-8726-4ffacd502076",
+      "name": "Read client config",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "/files/clients/__CLIENT_ID__/client.json",
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "f518ca32-1520-5428-ac42-a8ce784e1bf9",
+      "name": "Parse client config",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "operation": "fromJson",
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "1160f3fd-ef8b-57e2-9fee-590fb3451d54",
+      "name": "Load config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Loads this client's config and re-emits the trigger items unchanged.\n// Every downstream node reads config with $('Load config').first().json.cfg\nconst cfg = $('Parse client config').first().json.data;\nif (!cfg || cfg.client_id !== '__CLIENT_ID__') {\n  throw new Error('client.json missing or client_id mismatch (expected __CLIENT_ID__)');\n}\nconst trig = $('Dashboard data').all();\nreturn trig.map(i => ({ json: { ...i.json, cfg } }));"
+      }
+    },
+    {
+      "id": "de27ed10-695f-5e51-b152-4487b32a5c22",
+      "name": "Check cache",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Serve the cached payload for cache_seconds (default 300) unless ?refresh=1.\n// Cache lives in this workflow's static data (works in production executions, not manual test runs).\nconst cfg = $('Load config').first().json.cfg;\nconst ttl = Number((cfg.dashboard || {}).cache_seconds ?? 300) * 1000;\nconst sd = $getWorkflowStaticData('global');\nconst q = $('Dashboard data').first().json.query || {};\nconst c = sd.cache;\nif (q.refresh !== '1' && c && c.at && Date.now() - c.at < ttl) {\n  return [{ json: { hit: true, payload: { ...c.payload, cache: { hit: true, stale: false, age_seconds: Math.round((Date.now() - c.at) / 1000), ttl_seconds: ttl / 1000 } } } }];\n}\nreturn [{ json: { hit: false } }];"
+      }
+    },
+    {
+      "id": "d0e7f9b5-a453-569b-bdc6-dd46d56f42ad",
+      "name": "Cache hit?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cb84feb1-7960-5420-9ed9-5a29cef011ae",
+              "leftValue": "={{ $json.hit }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "014ab28d-9ac4-5aa8-ac51-395d0ef9532e",
+      "name": "Respond (cached)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1440,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.payload }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/json; charset=utf-8"
+              },
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "9bdcd248-fdc1-5d43-8b12-728a2b7525b7",
+      "name": "All deals",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.attio.com/v2/objects/{{ $('Load config').first().json.cfg.crm.deal_object }}/records/query",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000,
+          "pagination": {
+            "pagination": {
+              "paginationMode": "updateAParameterInEachRequest",
+              "parameters": {
+                "parameters": [
+                  {
+                    "type": "body",
+                    "name": "offset",
+                    "value": "={{ $pageCount * 500 }}"
+                  }
+                ]
+              },
+              "paginationCompleteWhen": "other",
+              "completeExpression": "={{ ($response.body.data || []).length < 500 }}",
+              "limitPagesFetched": true,
+              "maxRequests": 40,
+              "requestInterval": 250
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ limit: 500, offset: 0 }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_ATTIO_ID__",
+          "name": "__CRED_ATTIO_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "4be1b899-43b1-5eb4-ac02-384eec878252",
+      "name": "Fetch errors",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Marks how many CRM pages failed so Build payload does not cache a half-empty dashboard.\nconst items = $('All deals').all();\nconst errors = items.filter(i => i.json.error || !Array.isArray(i.json.data)).length;\nreturn [{ json: { errors, pages: items.length } }];"
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "810493fe-03c5-5edf-9d9d-499d6fad14d7",
+      "name": "Workspace members",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2160,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.attio.com/v2/workspace_members",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_ATTIO_ID__",
+          "name": "__CRED_ATTIO_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "4fee29e3-5e59-51f5-9e3a-1753b2449f1b",
+      "name": "Stage history",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        2400,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COALESCE(json_agg(row_to_json(t) ORDER BY t.occurred_at), '[]'::json) AS changes FROM (\n  SELECT deal_id, from_stage, to_stage, occurred_at, kpi, event_type, payload->>'deal_name' AS deal_name\n  FROM sales_events\n  WHERE client_id = $1 AND event_type LIKE 'stage_changed%' AND deal_id IS NOT NULL\n    AND occurred_at >= now() - ($2::int * interval '1 day')\n  ORDER BY occurred_at LIMIT 50000) t;",
+        "options": {
+          "queryReplacement": "={{ ['__CLIENT_ID__', $('Load config').first().json.cfg.dashboard.history_days || 400] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_PG_ID__",
+          "name": "__CRED_PG_NAME__"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "c6b2e8e4-1c74-5250-9b99-18d8ad66538c",
+      "name": "Build payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nconst attr = (rec, slug) => {\n  const a = ((rec && rec.values) || {})[slug];\n  if (!a || !a.length) return null;\n  const x = a[0];\n  if (x.status) return x.status.title;\n  if (x.option) return x.option.title;\n  if ('target_record_id' in x) return x.target_record_id;\n  if ('currency_value' in x) return x.currency_value;\n  if ('email_address' in x) return x.email_address;\n  if ('value' in x) return x.value;\n  return null;\n};\nconst attrs = (rec, slug) => (((rec && rec.values) || {})[slug] || [])\n  .map(x => x.target_record_id ?? x.option?.title ?? x.email_address ?? x.value);\nconst stageSince = (rec, cfg) => {\n  const a = ((rec && rec.values) || {})[cfg.crm.stage_attribute] || [];\n  return a.length ? a[0].active_from : null;\n};\nconst today = () => new Date().toISOString().slice(0, 10);\n\nconst cfg = $('Load config').first().json.cfg;\n\nconst D = cfg.dashboard || {}; const S = cfg.crm.stage_attribute; const F = cfg.fields;\nconst sd = $getWorkflowStaticData('global');\nconst ttl = Number(D.cache_seconds ?? 300);\nconst stale = (why) => {\n  if (!sd.cache) throw new Error('Dashboard data unavailable (' + why + ') and nothing is cached yet');\n  return [{ json: { payload: { ...sd.cache.payload, stale: true, stale_reason: why,\n    cache: { hit: true, stale: true, age_seconds: Math.round((Date.now() - sd.cache.at) / 1000), ttl_seconds: ttl } } } }];\n};\nconst fe = $('Fetch errors').first().json;\nif (!fe.pages || fe.errors) return stale('CRM request failed');\nconst dealItems = $('All deals').all();\nconst hist = $('Stage history').first().json;\nif (!hist || hist.error || hist.changes === undefined) return stale('event log query failed');\nconst mem = $('Workspace members').first().json;\nconst names = {};\nfor (const m of ((mem && mem.data) || [])) {\n  const id = m.id && m.id.workspace_member_id;\n  if (id) names[id] = [m.first_name, m.last_name].filter(Boolean).join(' ') || m.email_address || id;\n}\nconst ownerOf = (rec) => { const a = ((rec.values || {}).owner || [])[0]; return a && a.referenced_actor_id ? (names[a.referenced_actor_id] || null) : null; };\nconst stageSet = new Set(cfg.stages.map(s => s.title));\nconst tpl = D.crm_record_url_template || '';\nconst deals = []; const unmapped = {};\nfor (const rec of dealItems.flatMap(i => i.json.data)) {\n  const id = rec.id.record_id; const stage = attr(rec, S);\n  if (!stageSet.has(stage)) { const k = stage || '(no stage)'; unmapped[k] = (unmapped[k] || 0) + 1; continue; }\n  const extra = {};\n  for (const [key, slug] of Object.entries(D.deal_fields || {})) extra[key] = attr(rec, slug);\n  deals.push({ id, name: attr(rec, 'name') || '(unnamed)', stage,\n    stage_entered_at: stageSince(rec, cfg) || attr(rec, F.stage_entered_at) || rec.created_at,\n    created_at: rec.created_at, owner: ownerOf(rec), value: attr(rec, 'value'),\n    next_step: attr(rec, F.next_step), next_step_date: attr(rec, F.next_step_date), ...extra,\n    crm_url: tpl ? tpl.replace('{id}', id) : (rec.web_url || null) });\n}\nconst changes = (typeof hist.changes === 'string' ? JSON.parse(hist.changes) : hist.changes) || [];\nconst payload = {\n  schema_version: 1, generated_at: new Date().toISOString(), sample: false, source: 'n8n',\n  client: { id: cfg.client_id, display_name: cfg.display_name, timezone: cfg.timezone },\n  branding: cfg.branding || {},\n  dashboard: { currency: D.currency, crm_link_label: D.crm_link_label, periods: D.periods, default_period: D.default_period,\n    headline: D.headline, layout: D.layout },\n  stages_config: cfg.stages.map(s => ({ title: s.title, stuck_after_days: s.stuck_after_days ?? null })),\n  deals, stage_changes: changes,\n  unmapped_stages: Object.entries(unmapped).map(([stage, count]) => ({ stage, count })),\n  cache: { hit: false, stale: false, age_seconds: 0, ttl_seconds: ttl },\n};\nsd.cache = { at: Date.now(), payload };\nreturn [{ json: { payload } }];\n"
+      }
+    },
+    {
+      "id": "ab181041-eccb-57e2-a464-133fa4ed66bd",
+      "name": "Respond (fresh)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2880,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.payload }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/json; charset=utf-8"
+              },
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Dashboard data": {
+      "main": [
+        [
+          {
+            "node": "Read client config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read client config": {
+      "main": [
+        [
+          {
+            "node": "Parse client config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse client config": {
+      "main": [
+        [
+          {
+            "node": "Load config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load config": {
+      "main": [
+        [
+          {
+            "node": "Check cache",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check cache": {
+      "main": [
+        [
+          {
+            "node": "Cache hit?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cache hit?": {
+      "main": [
+        [
+          {
+            "node": "Respond (cached)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "All deals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "All deals": {
+      "main": [
+        [
+          {
+            "node": "Fetch errors",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch errors": {
+      "main": [
+        [
+          {
+            "node": "Workspace members",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Workspace members": {
+      "main": [
+        [
+          {
+            "node": "Stage history",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stage history": {
+      "main": [
+        [
+          {
+            "node": "Build payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build payload": {
+      "main": [
+        [
+          {
+            "node": "Respond (fresh)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "__TIMEZONE__",
+    "errorWorkflow": "__ERROR_WORKFLOW_ID__",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "smoothsales": {
+      "template": "07-dashboard-data-api.json",
+      "description": "GET webhook for the KPI dashboard: reads Attio deals and the Postgres event log, returns one JSON payload (schema in dashboard/README.md), cached ~5 minutes.",
+      "client_id": "__CLIENT_ID__"
+    }
+  },
+  "tags": []
+}

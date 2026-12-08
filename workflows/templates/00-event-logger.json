@@ -1,0 +1,205 @@
+{
+  "name": "smoothsales · __CLIENT_ID__ · 00 Event logger",
+  "nodes": [
+    {
+      "id": "0adf1756-231a-5771-a515-53339994fe65",
+      "name": "When called by another workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "0a50ebbd-0002-5b1f-a8b3-71d3277b26b1",
+      "name": "Normalise",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Contract: callers pass { op?: 'log'|'outcome', event_type, idempotency_key,\n// source, deal_id, company_id, person_email, from_stage, to_stage, kpi, occurred_at, payload }\n// or { op: 'outcome', event_id, outcome: 'done'|'failed'|'skipped', detail }.\n// client_id is fixed per rendered workflow, so one client can never write another's rows.\nconst j = $json;\nconst op = j.op || 'log';\nconst out = { ...j, op, client_id: '__CLIENT_ID__',\n  workflow: j.workflow || $workflow.name, execution_id: String($execution.id) };\nif (op === 'log') {\n  for (const k of ['event_type', 'idempotency_key']) if (!j[k]) throw new Error('event missing ' + k);\n  out.occurred_at = j.occurred_at || new Date().toISOString();\n  out.payload = JSON.stringify(j.payload || {});\n} else {\n  if (!j.event_id || !j.outcome) throw new Error('outcome needs event_id and outcome');\n}\ndelete out.cfg;\nreturn { json: out };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "55501bf8-0982-5fc1-9a76-9aaaa236c913",
+      "name": "Is outcome?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d59b7466-795d-56af-91d7-d1b60947a1c6",
+              "leftValue": "={{ $json.op }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "outcome"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "95749980-0df5-53d2-82b0-0cfa473734de",
+      "name": "Insert event (idempotent)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH ins AS (\n  INSERT INTO sales_events (client_id, occurred_at, event_type, source, workflow, execution_id,\n    idempotency_key, deal_id, company_id, person_email, from_stage, to_stage, kpi, payload)\n  VALUES ($1, $2::timestamptz, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb)\n  ON CONFLICT (client_id, idempotency_key) DO NOTHING\n  RETURNING event_id)\nSELECT COALESCE((SELECT event_id FROM ins),\n  (SELECT event_id FROM sales_events WHERE client_id = $1 AND idempotency_key = $7)) AS event_id,\n  NOT EXISTS (SELECT 1 FROM ins) AS duplicate;",
+        "options": {
+          "queryBatching": "independently",
+          "queryReplacement": "={{ [$json.client_id, $json.occurred_at, $json.event_type, $json.source || null, $json.workflow, $json.execution_id, $json.idempotency_key, $json.deal_id || null, $json.company_id || null, $json.person_email || null, $json.from_stage || null, $json.to_stage || null, $json.kpi || null, $json.payload] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_PG_ID__",
+          "name": "__CRED_PG_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "fd8a9a16-09b7-5bed-a40e-0d94fbb0a229",
+      "name": "Return event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const src = $('Normalise').item.json;\nreturn { json: { ...src, event_id: $json.event_id, duplicate: $json.duplicate === true || $json.duplicate === 't' } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "719e1a9c-d8cf-5914-9df9-d3c17b133cce",
+      "name": "Insert outcome",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO sales_event_outcomes (client_id, event_id, outcome, detail, workflow, execution_id)\nVALUES ($1, $2::uuid, $3, $4, $5, $6) RETURNING outcome_id;",
+        "options": {
+          "queryBatching": "independently",
+          "queryReplacement": "={{ [$json.client_id, $json.event_id, $json.outcome, $json.detail || null, $json.workflow, $json.execution_id] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_PG_ID__",
+          "name": "__CRED_PG_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "When called by another workflow": {
+      "main": [
+        [
+          {
+            "node": "Normalise",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalise": {
+      "main": [
+        [
+          {
+            "node": "Is outcome?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is outcome?": {
+      "main": [
+        [
+          {
+            "node": "Insert outcome",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Insert event (idempotent)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert event (idempotent)": {
+      "main": [
+        [
+          {
+            "node": "Return event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "__TIMEZONE__",
+    "errorWorkflow": "__ERROR_WORKFLOW_ID__",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "smoothsales": {
+      "template": "00-event-logger.json",
+      "description": "Append-only event log. Every other workflow calls this before it acts. Idempotent on (client_id, idempotency_key).",
+      "client_id": "__CLIENT_ID__"
+    }
+  },
+  "tags": []
+}

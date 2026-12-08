@@ -1,0 +1,586 @@
+{
+  "name": "smoothsales · __CLIENT_ID__ · 05 Nightly reconciliation",
+  "nodes": [
+    {
+      "id": "bfb7fd56-2fc9-5f4e-9dc4-8ac25d56d079",
+      "name": "Nightly",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "__RECON_CRON__"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "74296ac1-b09d-547d-be2f-49f7b6a65045",
+      "name": "Read client config",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "/files/clients/__CLIENT_ID__/client.json",
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "ba11b5d2-8377-5705-a4df-758edab5ed39",
+      "name": "Parse client config",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "operation": "fromJson",
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "82791f2f-cba9-594a-90a6-9db4b4204fe0",
+      "name": "Load config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Loads this client's config and re-emits the trigger items unchanged.\n// Every downstream node reads config with $('Load config').first().json.cfg\nconst cfg = $('Parse client config').first().json.data;\nif (!cfg || cfg.client_id !== '__CLIENT_ID__') {\n  throw new Error('client.json missing or client_id mismatch (expected __CLIENT_ID__)');\n}\nconst trig = $('Nightly').all();\nreturn trig.map(i => ({ json: { ...i.json, cfg } }));"
+      }
+    },
+    {
+      "id": "6bdf3550-deeb-555f-b53f-e5df716af0dc",
+      "name": "All deals",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.attio.com/v2/objects/{{ $('Load config').first().json.cfg.crm.deal_object }}/records/query",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000,
+          "pagination": {
+            "pagination": {
+              "paginationMode": "updateAParameterInEachRequest",
+              "parameters": {
+                "parameters": [
+                  {
+                    "type": "body",
+                    "name": "offset",
+                    "value": "={{ $pageCount * 500 }}"
+                  }
+                ]
+              },
+              "paginationCompleteWhen": "other",
+              "completeExpression": "={{ ($response.body.data || []).length < 500 }}",
+              "limitPagesFetched": true,
+              "maxRequests": 40,
+              "requestInterval": 250
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ limit: 500, offset: 0 }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_ATTIO_ID__",
+          "name": "__CRED_ATTIO_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "executeOnce": true
+    },
+    {
+      "id": "f03c09e5-d64c-515f-90d1-c98da9d1281d",
+      "name": "All people",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.attio.com/v2/objects/people/records/query",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000,
+          "pagination": {
+            "pagination": {
+              "paginationMode": "updateAParameterInEachRequest",
+              "parameters": {
+                "parameters": [
+                  {
+                    "type": "body",
+                    "name": "offset",
+                    "value": "={{ $pageCount * 500 }}"
+                  }
+                ]
+              },
+              "paginationCompleteWhen": "other",
+              "completeExpression": "={{ ($response.body.data || []).length < 500 }}",
+              "limitPagesFetched": true,
+              "maxRequests": 40,
+              "requestInterval": 250
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ limit: 500, offset: 0 }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_ATTIO_ID__",
+          "name": "__CRED_ATTIO_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "executeOnce": true
+    },
+    {
+      "id": "45782579-fa6a-57ed-8529-2be6eeb8771c",
+      "name": "Apollo saved contacts (0 credits)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.apollo.io/api/v1/contacts/search",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000,
+          "pagination": {
+            "pagination": {
+              "paginationMode": "updateAParameterInEachRequest",
+              "parameters": {
+                "parameters": [
+                  {
+                    "type": "body",
+                    "name": "page",
+                    "value": "={{ $pageCount + 1 }}"
+                  }
+                ]
+              },
+              "paginationCompleteWhen": "other",
+              "completeExpression": "={{ $response.body.pagination ? $response.body.pagination.page >= $response.body.pagination.total_pages : true }}",
+              "limitPagesFetched": true,
+              "maxRequests": 20,
+              "requestInterval": 1500
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ page: 1, per_page: 100 }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_APOLLO_ID__",
+          "name": "__CRED_APOLLO_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "6c74249c-6275-5848-a234-bc48bbb696a1",
+      "name": "Last logged stage per deal",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1680,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT DISTINCT ON (deal_id) deal_id, to_stage, occurred_at\nFROM sales_events\nWHERE client_id = $1 AND event_type LIKE 'stage_changed%' AND deal_id IS NOT NULL\nORDER BY deal_id, occurred_at DESC;",
+        "options": {
+          "queryReplacement": "={{ ['__CLIENT_ID__'] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_PG_ID__",
+          "name": "__CRED_PG_NAME__"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "9eb2de6d-4584-5f65-9624-5c0343ff8128",
+      "name": "Events with no outcome",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1920,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT e.event_id, e.event_type, e.workflow, e.received_at FROM sales_events e\nWHERE e.client_id = $1 AND e.received_at < now() - interval '1 hour' AND e.received_at > now() - interval '7 days'\n  AND e.event_type NOT IN (SELECT unnest($2::text[]))\n  AND NOT EXISTS (SELECT 1 FROM sales_event_outcomes o WHERE o.event_id = e.event_id)\nUNION ALL\nSELECT NULL, 'workflow_error', workflow_name, occurred_at FROM automation_errors\nWHERE client_id = $1 AND occurred_at > now() - interval '24 hours';",
+        "options": {
+          "queryReplacement": "={{ ['__CLIENT_ID__', '{' + $('Load config').first().json.cfg.reconciliation.events_without_outcome_ok.join(',') + '}'] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_PG_ID__",
+          "name": "__CRED_PG_NAME__"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "59ad3c39-5f67-5dc3-84b9-b54492bd404b",
+      "name": "Apply rules",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2160,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nconst attr = (rec, slug) => {\n  const a = ((rec && rec.values) || {})[slug];\n  if (!a || !a.length) return null;\n  const x = a[0];\n  if (x.status) return x.status.title;\n  if (x.option) return x.option.title;\n  if ('target_record_id' in x) return x.target_record_id;\n  if ('currency_value' in x) return x.currency_value;\n  if ('email_address' in x) return x.email_address;\n  if ('value' in x) return x.value;\n  return null;\n};\nconst attrs = (rec, slug) => (((rec && rec.values) || {})[slug] || [])\n  .map(x => x.target_record_id ?? x.option?.title ?? x.email_address ?? x.value);\nconst stageSince = (rec, cfg) => {\n  const a = ((rec && rec.values) || {})[cfg.crm.stage_attribute] || [];\n  return a.length ? a[0].active_from : null;\n};\nconst today = () => new Date().toISOString().slice(0, 10);\n\nconst cfg = $('Load config').first().json.cfg;\nconst R = cfg.reconciliation; const F = cfg.fields; const S = cfg.crm.stage_attribute;\nconst deals = $('All deals').all().flatMap(i => i.json.data || []);\nconst people = $('All people').all().flatMap(i => i.json.data || []);\nconst apollo = $('Apollo saved contacts (0 credits)').all().flatMap(i => i.json.contacts || []);\nconst logged = Object.fromEntries($('Last logged stage per deal').all().filter(i => i.json.deal_id).map(i => [i.json.deal_id, i.json.to_stage]));\nconst allowed = new Set(cfg.transitions.map(t => t.from + '>' + t.to).concat((cfg.allowed_shortcuts || []).map(t => t.from + '>' + t.to)));\nconst stageCfg = Object.fromEntries(cfg.stages.map(s => [s.title, s]));\nconst findings = { stuck: [], missing_fields: [], skipped_or_unlogged: [], overdue_next_step: [], no_contact: [], apollo_missing: [], legacy_stage: [], automation_gaps: [] };\nconst backfill = []; const now = Date.now();\nfor (const d of deals) {\n  const id = d.id.record_id, name = attr(d, 'name'), stage = attr(d, S);\n  const sc = stageCfg[stage];\n  if (!sc) { findings.legacy_stage.push(name + ' is in \"' + stage + '\" (not in config)'); continue; }\n  const since = stageSince(d, cfg); const days = since ? Math.floor((now - Date.parse(since)) / 864e5) : null;\n  if (sc.stuck_after_days && days !== null && days > sc.stuck_after_days) findings.stuck.push(name + ': ' + days + 'd in ' + stage + ' (limit ' + sc.stuck_after_days + ')');\n  const miss = (sc.required_fields || []).filter(f => { const v = f === 'associated_people' ? attrs(d, f).length : attr(d, f); return v === null || v === false || v === 0 || v === ''; });\n  if (miss.length) findings.missing_fields.push(name + ' [' + stage + ']: ' + miss.join(', '));\n  for (const [f, val] of Object.entries(sc.required_values || {})) if (attr(d, f) !== val) findings.missing_fields.push(name + ' [' + stage + ']: ' + f + ' must be \"' + val + '\"');\n  const nsd = attr(d, F.next_step_date);\n  if (nsd && nsd < today() && !sc.terminal) findings.overdue_next_step.push(name + ': next step due ' + nsd);\n  if (!sc.terminal && stage !== cfg.stages[0].title && !attrs(d, 'associated_people').length) findings.no_contact.push(name + ' [' + stage + ']');\n  const prev = logged[id] || null;\n  if (prev !== stage) {\n    if (prev === null && stage === cfg.stages[0].title) continue; // new lead, nothing to log\n    const ok = prev !== null && allowed.has(prev + '>' + stage);\n    if (!ok) findings.skipped_or_unlogged.push(name + ': ' + (prev || '(never logged)') + ' -> ' + stage);\n    backfill.push({ op: 'log', event_type: 'stage_changed_reconciled', source: 'n8n:reconciliation',\n      idempotency_key: 'recon:' + id + ':' + stage + ':' + (since || ''), deal_id: id, from_stage: prev, to_stage: stage,\n      kpi: (cfg.transitions.find(t => t.from === prev && t.to === stage) || {}).kpi || null, occurred_at: since || new Date().toISOString(),\n      payload: { deal_name: name, allowed: ok } });\n  }\n}\nif (R.check_apollo) {\n  const known = new Set(people.flatMap(p => attrs(p, 'email_addresses')).map(e => (e || '').toLowerCase()));\n  for (const c of apollo) if (c.email && !known.has(c.email.toLowerCase())) findings.apollo_missing.push((c.name || c.first_name + ' ' + c.last_name) + ' <' + c.email + '> ' + (c.organization_name || ''));\n}\nfor (const r of $('Events with no outcome').all().map(i => i.json).filter(j => j.event_type)) findings.automation_gaps.push(r.event_type + ' in ' + r.workflow + ' at ' + r.received_at);\nconst total = Object.values(findings).reduce((n, a) => n + a.length, 0);\nreturn [{ json: { findings, total, backfill, deals: deals.length } }];"
+      }
+    },
+    {
+      "id": "76bcf3a2-3f6d-520f-a23e-f524f0c3dcda",
+      "name": "Format digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const { findings, total, deals } = $json; const max = $('Load config').first().json.cfg.reconciliation.max_lines_per_section;\nconst titles = { stuck: 'Stuck in stage', missing_fields: 'Missing required fields', skipped_or_unlogged: 'Skipped stage or unlogged change',\n  overdue_next_step: 'Overdue next step', no_contact: 'Open deal with no contact', apollo_missing: 'In Apollo but not in CRM',\n  legacy_stage: 'Deal in a stage not in config', automation_gaps: 'Automation gaps (no outcome / errors)' };\nlet text = total ? ':mag: *Nightly pipeline check [__CLIENT_ID__]*: ' + total + ' issue(s) across ' + deals + ' deals\\n' : ':white_check_mark: Nightly pipeline check [__CLIENT_ID__]: ' + deals + ' deals, no issues.';\nfor (const [k, arr] of Object.entries(findings)) if (arr.length) text += '\\n*' + titles[k] + '* (' + arr.length + ')\\n' + arr.slice(0, max).map(x => '• ' + x).join('\\n') + (arr.length > max ? '\\n• …' : '');\nreturn [{ json: { text } }];"
+      }
+    },
+    {
+      "id": "14259798-a703-5360-9a6e-6dcf0b5d320f",
+      "name": "Post digest",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        2640,
+        0
+      ],
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Load config').first().json.cfg.notifications.slack_channel_id }}"
+        },
+        "text": "={{ $json.text }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": true
+        }
+      },
+      "credentials": {
+        "slackApi": {
+          "id": "__CRED_SLACK_ID__",
+          "name": "__CRED_SLACK_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "783b672e-f31a-50df-8f27-9d42071da001",
+      "name": "Build run event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2880,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const r = $('Apply rules').first().json;\nreturn [{ json: { op: 'log', event_type: 'reconciliation_run', source: 'n8n:reconciliation', idempotency_key: 'recon-run:' + $execution.id,\n  payload: { total: r.total, counts: Object.fromEntries(Object.entries(r.findings).map(([k, v]) => [k, v.length])) } } }];"
+      }
+    },
+    {
+      "id": "8d415cc1-670c-5860-8f90-c87ff847409f",
+      "name": "Log run",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        3120,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__EVENT_LOGGER_WORKFLOW_ID__"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "950f72d9-083d-5f51-9e3c-f87b3f2bb019",
+      "name": "Backfill missed stage changes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3360,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return $('Apply rules').first().json.backfill.map(b => ({ json: b }));"
+      }
+    },
+    {
+      "id": "ceb58a8e-d320-53ee-94fb-e6e4fda33d54",
+      "name": "Log backfill",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        3600,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__EVENT_LOGGER_WORKFLOW_ID__"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Nightly": {
+      "main": [
+        [
+          {
+            "node": "Read client config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read client config": {
+      "main": [
+        [
+          {
+            "node": "Parse client config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse client config": {
+      "main": [
+        [
+          {
+            "node": "Load config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load config": {
+      "main": [
+        [
+          {
+            "node": "All deals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "All deals": {
+      "main": [
+        [
+          {
+            "node": "All people",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "All people": {
+      "main": [
+        [
+          {
+            "node": "Apollo saved contacts (0 credits)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apollo saved contacts (0 credits)": {
+      "main": [
+        [
+          {
+            "node": "Last logged stage per deal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Last logged stage per deal": {
+      "main": [
+        [
+          {
+            "node": "Events with no outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Events with no outcome": {
+      "main": [
+        [
+          {
+            "node": "Apply rules",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply rules": {
+      "main": [
+        [
+          {
+            "node": "Format digest",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Backfill missed stage changes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format digest": {
+      "main": [
+        [
+          {
+            "node": "Post digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post digest": {
+      "main": [
+        [
+          {
+            "node": "Build run event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build run event": {
+      "main": [
+        [
+          {
+            "node": "Log run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Backfill missed stage changes": {
+      "main": [
+        [
+          {
+            "node": "Log backfill",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "__TIMEZONE__",
+    "errorWorkflow": "__ERROR_WORKFLOW_ID__",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "smoothsales": {
+      "template": "05-nightly-reconciliation.json",
+      "description": "Nightly: stuck deals, missing required fields, skipped/unlogged stage changes (backfilled into the log), overdue next steps, Apollo contacts missing from the CRM, automation gaps -> one Slack digest.",
+      "client_id": "__CLIENT_ID__"
+    }
+  },
+  "tags": []
+}

@@ -1,3 +1,53 @@
+# --- secrets: never commit ---
+.env
+.env.*
+!.env.example
+!deploy/.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+*credentials*.json
+credentials/
+secrets/
+*.secret
+
+# --- n8n / database / proxy runtime data ---
+n8n_data/
+.n8n/
+postgres_data/
+caddy_data/
+caddy_config/
+local-files/
+backups/
+*.sql.gz
+*.dump
+
+# --- per-client configs: only the example is public ---
+clients/*
+!clients/README.md
+!clients/example/
+clients/example/client.json
+clients/example/workflows/
+
+# --- generated Caddy snippets for dashboards (contain password hashes + webhook token) ---
+deploy/dashboards/*
+!deploy/dashboards/README.md
+
+# --- generated local dashboard previews ---
+dashboard-preview/
+
+# --- misc ---
+__pycache__/
+*.pyc
+.DS_Store
+
+# --- Node (merged from GitHub's Node .gitignore; none of the rules above were removed) ---
+# dotenv is already covered above, including !deploy/.env.example.
+# Do not repeat `.env` / `.env.*` here: a later `.env.*` would ignore deploy/.env.example again.
+
 # Logs
 logs
 *.log
@@ -64,11 +114,6 @@ web_modules/
 
 # Yarn Integrity file
 .yarn-integrity
-
-# dotenv environment variable files
-.env
-.env.*
-!.env.example
 
 # parcel-bundler cache (https://parceljs.org/)
 .cache

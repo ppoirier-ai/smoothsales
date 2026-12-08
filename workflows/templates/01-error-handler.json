@@ -1,0 +1,214 @@
+{
+  "name": "smoothsales · __CLIENT_ID__ · 01 Error handler",
+  "nodes": [
+    {
+      "id": "63223d64-34e8-5d41-ae1d-1a6c08c2ecbc",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "7830586e-e7ed-5d13-8c67-1f70249e816d",
+      "name": "Read client config",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "/files/clients/__CLIENT_ID__/client.json",
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "0587f93c-a69e-515c-b1d6-4e56d1ff52ab",
+      "name": "Parse client config",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "operation": "fromJson",
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "35a563af-f2fc-53ba-b257-ac1b0e82334d",
+      "name": "Load config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Loads this client's config and re-emits the trigger items unchanged.\n// Every downstream node reads config with $('Load config').first().json.cfg\nconst cfg = $('Parse client config').first().json.data;\nif (!cfg || cfg.client_id !== '__CLIENT_ID__') {\n  throw new Error('client.json missing or client_id mismatch (expected __CLIENT_ID__)');\n}\nconst trig = $('Error Trigger').all();\nreturn trig.map(i => ({ json: { ...i.json, cfg } }));"
+      }
+    },
+    {
+      "id": "cfbfdf5d-2a39-5953-812d-3222a83c8c40",
+      "name": "Format error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const e = $('Error Trigger').first().json;\nconst ex = e.execution || {}; const w = e.workflow || {};\nreturn [{ json: {\n  client_id: '__CLIENT_ID__', workflow_id: w.id || null, workflow_name: w.name || null,\n  execution_id: ex.id ? String(ex.id) : null, execution_url: ex.url || null,\n  last_node: ex.lastNodeExecuted || null,\n  message: (ex.error && ex.error.message) || 'unknown error',\n  stack: ((ex.error && ex.error.stack) || '').slice(0, 4000),\n  mode: ex.mode || null } }];"
+      }
+    },
+    {
+      "id": "f480a76a-6bee-51e8-ab4c-10a15e5df903",
+      "name": "Store error",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO automation_errors (client_id, workflow_id, workflow_name, execution_id, execution_url, last_node, message, stack)\nVALUES ($1,$2,$3,$4,$5,$6,$7,$8);",
+        "options": {
+          "queryReplacement": "={{ [$json.client_id, $json.workflow_id, $json.workflow_name, $json.execution_id, $json.execution_url, $json.last_node, $json.message, $json.stack] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_PG_ID__",
+          "name": "__CRED_PG_NAME__"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "3b356f77-a675-5633-af61-00620493b79d",
+      "name": "Alert owner in Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        1440,
+        0
+      ],
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Load config').first().json.cfg.notifications.slack_channel_id }}"
+        },
+        "text": "=:rotating_light: *smoothsales [__CLIENT_ID__] workflow failed* after retries\n*Workflow:* {{ $('Format error').first().json.workflow_name }}\n*Node:* {{ $('Format error').first().json.last_node }}\n*Error:* {{ $('Format error').first().json.message }}\n<{{ $('Format error').first().json.execution_url }}|Open execution> · Nothing was retried after this; check the event log for events with no outcome.",
+        "otherOptions": {
+          "includeLinkToWorkflow": true
+        }
+      },
+      "credentials": {
+        "slackApi": {
+          "id": "__CRED_SLACK_ID__",
+          "name": "__CRED_SLACK_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Read client config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read client config": {
+      "main": [
+        [
+          {
+            "node": "Parse client config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse client config": {
+      "main": [
+        [
+          {
+            "node": "Load config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load config": {
+      "main": [
+        [
+          {
+            "node": "Format error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format error": {
+      "main": [
+        [
+          {
+            "node": "Store error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store error": {
+      "main": [
+        [
+          {
+            "node": "Alert owner in Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "__TIMEZONE__",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "smoothsales": {
+      "template": "01-error-handler.json",
+      "description": "Global error workflow for this client: stores the failure and alerts the owner in Slack.",
+      "client_id": "__CLIENT_ID__"
+    }
+  },
+  "tags": []
+}

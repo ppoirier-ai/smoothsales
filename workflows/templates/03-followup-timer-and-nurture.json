@@ -1,0 +1,1228 @@
+{
+  "name": "smoothsales · __CLIENT_ID__ · 03 Follow-up timer and nurture",
+  "nodes": [
+    {
+      "id": "109514de-6226-57b2-8ef0-d4afb70d7edc",
+      "name": "Every weekday morning",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "__FOLLOWUP_CRON__"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "9a1e35e0-79d7-53f9-80e8-51824d1d3e81",
+      "name": "Read client config",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "/files/clients/__CLIENT_ID__/client.json",
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "e67d45ed-8d36-5738-b1bc-02f885abbb47",
+      "name": "Parse client config",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "operation": "fromJson",
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "d4975ef2-8288-5171-8aa7-3465ae7e070d",
+      "name": "Load config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Loads this client's config and re-emits the trigger items unchanged.\n// Every downstream node reads config with $('Load config').first().json.cfg\nconst cfg = $('Parse client config').first().json.data;\nif (!cfg || cfg.client_id !== '__CLIENT_ID__') {\n  throw new Error('client.json missing or client_id mismatch (expected __CLIENT_ID__)');\n}\nconst trig = $('Every weekday morning').all();\nreturn trig.map(i => ({ json: { ...i.json, cfg } }));"
+      }
+    },
+    {
+      "id": "e540491b-0fac-5437-b07f-5b0a835275e1",
+      "name": "Get deals in outreach stage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.attio.com/v2/objects/{{ $json.cfg.crm.deal_object }}/records/query",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ filter: { [$json.cfg.crm.stage_attribute]: $json.cfg.followup.stage }, limit: 500 }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_ATTIO_ID__",
+          "name": "__CRED_ATTIO_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "5a81e58a-7942-5591-9398-bbead7172d87",
+      "name": "Eligible deals",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nconst attr = (rec, slug) => {\n  const a = ((rec && rec.values) || {})[slug];\n  if (!a || !a.length) return null;\n  const x = a[0];\n  if (x.status) return x.status.title;\n  if (x.option) return x.option.title;\n  if ('target_record_id' in x) return x.target_record_id;\n  if ('currency_value' in x) return x.currency_value;\n  if ('email_address' in x) return x.email_address;\n  if ('value' in x) return x.value;\n  return null;\n};\nconst attrs = (rec, slug) => (((rec && rec.values) || {})[slug] || [])\n  .map(x => x.target_record_id ?? x.option?.title ?? x.email_address ?? x.value);\nconst stageSince = (rec, cfg) => {\n  const a = ((rec && rec.values) || {})[cfg.crm.stage_attribute] || [];\n  return a.length ? a[0].active_from : null;\n};\nconst today = () => new Date().toISOString().slice(0, 10);\n\nconst cfg = $('Load config').first().json.cfg;\nconst out = [];\nfor (const r of ($json.data || [])) {\n  if (attr(r, cfg.fields.automation_paused) === true) continue;\n  const people = attrs(r, 'associated_people');\n  if (!people.length) continue;            // reconciliation flags deals with no contact\n  out.push({ json: { deal_id: r.id.record_id, deal_name: attr(r, 'name'), person_id: people[0],\n    stage_since: stageSince(r, cfg) || attr(r, cfg.fields.stage_entered_at) || r.created_at,\n    touch_count: attr(r, cfg.fields.touch_count) || 0 } });\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "fef022e5-f6fc-522a-8095-c2e87495892d",
+      "name": "One deal at a time",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1440,
+        0
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "a5c79c08-e751-5dd5-9566-9e2226305c4d",
+      "name": "Get contact",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.attio.com/v2/objects/people/records/{{ $json.person_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_ATTIO_ID__",
+          "name": "__CRED_ATTIO_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "585ecff3-81f8-5ccf-b882-a0c6f74d5687",
+      "name": "Contact email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nconst attr = (rec, slug) => {\n  const a = ((rec && rec.values) || {})[slug];\n  if (!a || !a.length) return null;\n  const x = a[0];\n  if (x.status) return x.status.title;\n  if (x.option) return x.option.title;\n  if ('target_record_id' in x) return x.target_record_id;\n  if ('currency_value' in x) return x.currency_value;\n  if ('email_address' in x) return x.email_address;\n  if ('value' in x) return x.value;\n  return null;\n};\nconst attrs = (rec, slug) => (((rec && rec.values) || {})[slug] || [])\n  .map(x => x.target_record_id ?? x.option?.title ?? x.email_address ?? x.value);\nconst stageSince = (rec, cfg) => {\n  const a = ((rec && rec.values) || {})[cfg.crm.stage_attribute] || [];\n  return a.length ? a[0].active_from : null;\n};\nconst today = () => new Date().toISOString().slice(0, 10);\n\nconst d = $('One deal at a time').item.json;\nconst email = attr($json.data, 'email_addresses');\nconst after = Math.floor(new Date(d.stage_since).getTime() / 1000);\nreturn { json: { ...d, email, first_name: (($json.data.values.name || [])[0] || {}).first_name || '', after } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "a961d683-525d-5b48-a386-628df0bef84d",
+      "name": "Search sent touches",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2160,
+        0
+      ],
+      "parameters": {
+        "operation": "getAll",
+        "returnAll": false,
+        "limit": 50,
+        "filters": {
+          "q": "=to:{{ $json.email }} in:sent after:{{ $json.after }}"
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "__CRED_GMAIL_ID__",
+          "name": "__CRED_GMAIL_NAME__"
+        }
+      },
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "f6316ada-f9f1-5d4e-8e43-3dcc92b3b09b",
+      "name": "Search replies",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2400,
+        0
+      ],
+      "parameters": {
+        "operation": "getAll",
+        "returnAll": false,
+        "limit": 50,
+        "filters": {
+          "q": "=from:{{ $('Contact email').item.json.email }} after:{{ $('Contact email').item.json.after }}"
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "__CRED_GMAIL_ID__",
+          "name": "__CRED_GMAIL_NAME__"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "9381e191-faa2-557e-8704-87a5c949c366",
+      "name": "Decide next action",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Touches are counted from what was actually sent from the mailbox, so the\n// CRM touch count can never drift from reality. Drafts never count.\nconst cfg = $('Load config').first().json.cfg; const f = cfg.followup;\nconst d = $('Contact email').first().json;\nconst sent = $('Search sent touches').all().map(i => i.json).filter(m => m.id);\nconst auto = new RegExp(f.auto_reply_regex || 'out of office|automatic reply|auto-?reply|undeliverable', 'i');\nconst replies = $('Search replies').all().map(i => i.json).filter(m => m.id && !auto.test(m.Subject || m.subject || ''));\nconst ts = m => Number(m.internalDate || Date.parse(m.date || 0));\nconst bizDaysSince = (ms) => { let n = 0; const dt = new Date(ms); const now = new Date();\n  while (dt < now) { dt.setDate(dt.getDate() + 1); const w = dt.getDay(); if (w && w !== 6 && dt <= now) n++; } return n; };\nconst touches = sent.length;\nconst last = sent.sort((a, b) => ts(b) - ts(a))[0];\nlet action = 'wait', reason = '';\nif (replies.length) { action = 'reply'; reason = 'reply received'; }\nelse if (!touches) { action = 'wait'; reason = 'first touch is manual'; }\nelse {\n  const gap = bizDaysSince(ts(last));\n  if (gap < f.business_days_between_touches) { action = 'wait'; reason = gap + ' business days since last touch'; }\n  else if (touches >= f.max_touches) { action = 'nurture'; reason = touches + ' touches, no reply'; }\n  else { action = 'draft'; reason = 'touch ' + (touches + 1) + ' due'; }\n}\nreturn [{ json: { ...d, action, reason, touches,\n  last_touch_date: last ? new Date(ts(last)).toISOString().slice(0, 10) : null,\n  last_thread_id: last ? last.threadId : null, last_subject: last ? (last.Subject || last.subject || '') : '',\n  last_snippet: last ? (last.snippet || '') : '',\n  reply: replies[0] ? { id: replies[0].id, date: new Date(ts(replies[0])).toISOString().slice(0, 10), snippet: replies[0].snippet || '' } : null } }];"
+      }
+    },
+    {
+      "id": "ff94cbe2-d1c2-5f61-839a-d5fb88375207",
+      "name": "Sync touch count",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2880,
+        0
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://api.attio.com/v2/objects/{{ $('Load config').first().json.cfg.crm.deal_object }}/records/{{ $json.deal_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ data: { values: Object.assign({ [$('Load config').first().json.cfg.fields.touch_count]: $json.touches }, $json.last_touch_date ? { [$('Load config').first().json.cfg.fields.last_touch_date]: $json.last_touch_date } : {}) } }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_ATTIO_ID__",
+          "name": "__CRED_ATTIO_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "cdce069b-ee51-585b-8a40-24f7413f1337",
+      "name": "Route action",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        3120,
+        0
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "816da2d9-fe26-53bb-a339-a47e16cd8a09",
+                    "leftValue": "={{ $('Decide next action').item.json.action }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "reply"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "reply"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "7614a748-78fa-5980-b002-5a2cbff76f1d",
+                    "leftValue": "={{ $('Decide next action').item.json.action }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "nurture"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "nurture"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "61a39eea-e6f6-5891-aa30-1eef598578b4",
+                    "leftValue": "={{ $('Decide next action').item.json.action }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "draft"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "draft"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "97bc9552-9215-5d84-887c-008ac6dcef76",
+                    "leftValue": "={{ $('Decide next action').item.json.action }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "wait"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "wait"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "892b9a4c-6ed7-5af8-9c12-bef88ff39877",
+      "name": "Build reply event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3360,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const d = $('Decide next action').item.json;\nreturn { json: { op: 'log', event_type: 'reply_detected', source: 'gmail', idempotency_key: 'reply:' + d.reply.id,\n  deal_id: d.deal_id, person_email: d.email, from_stage: $('Load config').first().json.cfg.followup.stage,\n  kpi: 'Reply rate', payload: { deal_name: d.deal_name, reply: d.reply, touches: d.touches } } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "043dab0d-6563-54d7-bb16-683d68a40ac2",
+      "name": "Log reply",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        3600,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__EVENT_LOGGER_WORKFLOW_ID__"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "b6a7eb20-af6c-59d5-b269-b41bc4f39a08",
+      "name": "Reply new?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3840,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "296e0ecc-74f3-56f8-942a-08e738005d75",
+              "leftValue": "={{ $json.duplicate }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "fe7973b3-a635-551d-ac68-71018b35bf65",
+      "name": "Stop follow-ups on deal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4080,
+        0
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://api.attio.com/v2/objects/{{ $('Load config').first().json.cfg.crm.deal_object }}/records/{{ $json.deal_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ data: { values: { [$('Load config').first().json.cfg.fields.last_reply_date]: JSON.parse($json.payload).reply.date, [$('Load config').first().json.cfg.fields.next_step]: 'Reply received: answer and book the discovery call', [$('Load config').first().json.cfg.fields.next_step_date]: new Date().toISOString().slice(0,10), [$('Load config').first().json.cfg.fields.last_automation_event_id]: $json.event_id } } }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_ATTIO_ID__",
+          "name": "__CRED_ATTIO_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "af460fef-996b-5868-9d7d-eeb902e4c0c6",
+      "name": "Notify reply",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        4320,
+        0
+      ],
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Load config').first().json.cfg.notifications.slack_channel_id }}"
+        },
+        "text": "=:incoming_envelope: *{{ JSON.parse($('Log reply').item.json.payload).deal_name }}* replied ({{ $('Log reply').item.json.person_email }}). Follow-ups stopped. Snippet: _{{ JSON.parse($('Log reply').item.json.payload).reply.snippet }}_",
+        "otherOptions": {
+          "includeLinkToWorkflow": true
+        }
+      },
+      "credentials": {
+        "slackApi": {
+          "id": "__CRED_SLACK_ID__",
+          "name": "__CRED_SLACK_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "2a8e4ffe-8060-5b3d-9573-2e9f4ea9b5c6",
+      "name": "Build nurture event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4560,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const d = $('Decide next action').item.json; const f = $('Load config').first().json.cfg.followup;\nreturn { json: { op: 'log', event_type: 'stage_changed', source: 'n8n:followup',\n  idempotency_key: 'nurture:' + d.deal_id + ':' + d.stage_since, deal_id: d.deal_id, person_email: d.email,\n  from_stage: f.stage, to_stage: f.nurture_stage, kpi: f.nurture_kpi, payload: { deal_name: d.deal_name, touches: d.touches, reason: d.reason } } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "e2e837e4-7b75-5b98-9a1b-290e03459b58",
+      "name": "Log nurture",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        4800,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__EVENT_LOGGER_WORKFLOW_ID__"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "020ab9ed-2584-53a6-95f6-53548928b25f",
+      "name": "Nurture new?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        5040,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "296e0ecc-74f3-56f8-942a-08e738005d75",
+              "leftValue": "={{ $json.duplicate }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "bc80e2d2-f7d1-57f7-bca7-234db8e24057",
+      "name": "Move deal to Nurture",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5280,
+        0
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://api.attio.com/v2/objects/{{ $('Load config').first().json.cfg.crm.deal_object }}/records/{{ $json.deal_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ data: { values: { [$('Load config').first().json.cfg.crm.stage_attribute]: $json.to_stage, [$('Load config').first().json.cfg.fields.loss_reason]: $('Load config').first().json.cfg.followup.nurture_reason, [$('Load config').first().json.cfg.fields.nurture_since]: new Date().toISOString().slice(0,10), [$('Load config').first().json.cfg.fields.stage_entered_at]: new Date().toISOString(), [$('Load config').first().json.cfg.fields.last_automation_event_id]: $json.event_id } } }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_ATTIO_ID__",
+          "name": "__CRED_ATTIO_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "fdd73fd7-bc5f-5027-837e-98a6fbb518ba",
+      "name": "Notify nurture",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        5520,
+        0
+      ],
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Load config').first().json.cfg.notifications.slack_channel_id }}"
+        },
+        "text": "=:seedling: *{{ JSON.parse($('Log nurture').item.json.payload).deal_name }}* moved to {{ $('Log nurture').item.json.to_stage }} after {{ JSON.parse($('Log nurture').item.json.payload).touches }} touches with no reply.",
+        "otherOptions": {
+          "includeLinkToWorkflow": true
+        }
+      },
+      "credentials": {
+        "slackApi": {
+          "id": "__CRED_SLACK_ID__",
+          "name": "__CRED_SLACK_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "111a0148-2e67-5f23-bd2b-70f864eac2b8",
+      "name": "Build draft event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5760,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const d = $('Decide next action').item.json;\nreturn { json: { op: 'log', event_type: 'followup_draft_created', source: 'n8n:followup',\n  idempotency_key: 'draft:' + d.deal_id + ':' + d.stage_since + ':touch' + (d.touches + 1), deal_id: d.deal_id,\n  person_email: d.email, kpi: 'Touches drafted', payload: { deal_name: d.deal_name, touch: d.touches + 1 } } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "e8130c31-fbc4-56c2-8643-9fe0623590be",
+      "name": "Log draft",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        6000,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__EVENT_LOGGER_WORKFLOW_ID__"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "cbe30d11-1f96-5b36-b6dd-bca0fe0dc24d",
+      "name": "Draft new?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        6240,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "296e0ecc-74f3-56f8-942a-08e738005d75",
+              "leftValue": "={{ $json.duplicate }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "cdd5c1eb-dd74-504f-93ca-3148542a2a87",
+      "name": "LLM: draft follow-up",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        6480,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Load config').first().json.cfg.llm.base_url }}/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $('Load config').first().json.cfg.llm.models.drafting, temperature: 0.4, response_format: { type: 'json_object' }, messages: [ { role: 'system', content: $('Load config').first().json.cfg.prompts.followup_system }, { role: 'user', content: JSON.stringify({ touch_number: $('Decide next action').item.json.touches + 1, max_touches: $('Load config').first().json.cfg.followup.max_touches, first_name: $('Decide next action').item.json.first_name, deal: $('Decide next action').item.json.deal_name, previous_subject: $('Decide next action').item.json.last_subject, previous_snippet: $('Decide next action').item.json.last_snippet, templates: $('Load config').first().json.cfg.email_templates }) } ] }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_LLM_ID__",
+          "name": "__CRED_LLM_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "e7d277d5-16ef-5ab7-9bb2-55fb4150387d",
+      "name": "Parse draft",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6720,
+        0
+      ],
+      "parameters": {
+        "jsCode": "let o = {};\ntry { o = JSON.parse($json.choices[0].message.content); } catch (e) { throw new Error('LLM did not return JSON {subject, body}'); }\nconst d = $('Decide next action').item.json;\nif (!o.body) throw new Error('LLM draft has no body');\nreturn { json: { to: d.email, threadId: d.last_thread_id, subject: d.last_subject ? (d.last_subject.startsWith('Re:') ? d.last_subject : 'Re: ' + d.last_subject) : (o.subject || ''), body: o.body } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "aee69393-5681-5728-8e14-eab4a8f669e6",
+      "name": "Create Gmail draft (never sends)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        6960,
+        0
+      ],
+      "parameters": {
+        "resource": "draft",
+        "operation": "create",
+        "emailType": "text",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.body }}",
+        "options": {
+          "sendTo": "={{ $json.to }}",
+          "threadId": "={{ $json.threadId }}"
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "__CRED_GMAIL_ID__",
+          "name": "__CRED_GMAIL_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "ffd55c3b-dbf0-5ace-8195-67839140e39c",
+      "name": "Ask owner to review draft",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        7200,
+        0
+      ],
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Load config').first().json.cfg.notifications.slack_channel_id }}"
+        },
+        "text": "=:memo: Follow-up #{{ JSON.parse($('Log draft').item.json.payload).touch }} for *{{ JSON.parse($('Log draft').item.json.payload).deal_name }}* ({{ $('Log draft').item.json.person_email }}) is in Gmail Drafts. Review and send it yourself; nothing is sent automatically.",
+        "otherOptions": {
+          "includeLinkToWorkflow": true
+        }
+      },
+      "credentials": {
+        "slackApi": {
+          "id": "__CRED_SLACK_ID__",
+          "name": "__CRED_SLACK_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "Every weekday morning": {
+      "main": [
+        [
+          {
+            "node": "Read client config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read client config": {
+      "main": [
+        [
+          {
+            "node": "Parse client config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse client config": {
+      "main": [
+        [
+          {
+            "node": "Load config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load config": {
+      "main": [
+        [
+          {
+            "node": "Get deals in outreach stage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get deals in outreach stage": {
+      "main": [
+        [
+          {
+            "node": "Eligible deals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Eligible deals": {
+      "main": [
+        [
+          {
+            "node": "One deal at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One deal at a time": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Get contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get contact": {
+      "main": [
+        [
+          {
+            "node": "Contact email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contact email": {
+      "main": [
+        [
+          {
+            "node": "Search sent touches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search sent touches": {
+      "main": [
+        [
+          {
+            "node": "Search replies",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search replies": {
+      "main": [
+        [
+          {
+            "node": "Decide next action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide next action": {
+      "main": [
+        [
+          {
+            "node": "Sync touch count",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sync touch count": {
+      "main": [
+        [
+          {
+            "node": "Route action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route action": {
+      "main": [
+        [
+          {
+            "node": "Build reply event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build nurture event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build draft event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "One deal at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build reply event": {
+      "main": [
+        [
+          {
+            "node": "Log reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log reply": {
+      "main": [
+        [
+          {
+            "node": "Reply new?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply new?": {
+      "main": [
+        [
+          {
+            "node": "Stop follow-ups on deal",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "One deal at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stop follow-ups on deal": {
+      "main": [
+        [
+          {
+            "node": "Notify reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify reply": {
+      "main": [
+        [
+          {
+            "node": "One deal at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build nurture event": {
+      "main": [
+        [
+          {
+            "node": "Log nurture",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log nurture": {
+      "main": [
+        [
+          {
+            "node": "Nurture new?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Nurture new?": {
+      "main": [
+        [
+          {
+            "node": "Move deal to Nurture",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "One deal at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Move deal to Nurture": {
+      "main": [
+        [
+          {
+            "node": "Notify nurture",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify nurture": {
+      "main": [
+        [
+          {
+            "node": "One deal at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build draft event": {
+      "main": [
+        [
+          {
+            "node": "Log draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log draft": {
+      "main": [
+        [
+          {
+            "node": "Draft new?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft new?": {
+      "main": [
+        [
+          {
+            "node": "LLM: draft follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "One deal at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LLM: draft follow-up": {
+      "main": [
+        [
+          {
+            "node": "Parse draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse draft": {
+      "main": [
+        [
+          {
+            "node": "Create Gmail draft (never sends)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Gmail draft (never sends)": {
+      "main": [
+        [
+          {
+            "node": "Ask owner to review draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask owner to review draft": {
+      "main": [
+        [
+          {
+            "node": "One deal at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "__TIMEZONE__",
+    "errorWorkflow": "__ERROR_WORKFLOW_ID__",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "smoothsales": {
+      "template": "03-followup-timer-and-nurture.json",
+      "description": "Daily: count real sent touches and replies per deal in the outreach stage. Reply -> stop follow-ups. Touch due -> LLM draft in Gmail Drafts for human review. Max touches with no reply -> Nurture.",
+      "client_id": "__CLIENT_ID__"
+    }
+  },
+  "tags": []
+}

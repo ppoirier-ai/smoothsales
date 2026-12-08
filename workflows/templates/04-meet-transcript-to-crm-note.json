@@ -1,0 +1,966 @@
+{
+  "name": "smoothsales · __CLIENT_ID__ · 04 Meet transcript to CRM note",
+  "nodes": [
+    {
+      "id": "4fe7971e-db77-534b-816e-1b55dc2757fd",
+      "name": "Every 2 hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "__TRANSCRIPT_CRON__"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "95360ef6-d152-514b-af95-fa100ed494f8",
+      "name": "Read client config",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "/files/clients/__CLIENT_ID__/client.json",
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "d25e5f88-74cb-5544-b094-9858fb6b5e8f",
+      "name": "Parse client config",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "operation": "fromJson",
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "0bf11932-4137-5927-a694-ef4062ad4526",
+      "name": "Load config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Loads this client's config and re-emits the trigger items unchanged.\n// Every downstream node reads config with $('Load config').first().json.cfg\nconst cfg = $('Parse client config').first().json.data;\nif (!cfg || cfg.client_id !== '__CLIENT_ID__') {\n  throw new Error('client.json missing or client_id mismatch (expected __CLIENT_ID__)');\n}\nconst trig = $('Every 2 hours').all();\nreturn trig.map(i => ({ json: { ...i.json, cfg } }));"
+      }
+    },
+    {
+      "id": "507e9ba2-7345-5e70-be06-a6e8eb2fffec",
+      "name": "Build Drive query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const cfg = $('Load config').first().json.cfg.transcripts;\nconst since = new Date(Date.now() - cfg.lookback_hours * 3600e3).toISOString();\nconst names = cfg.file_name_contains.map(n => \"name contains '\" + n.replace(/'/g, \"\\\\'\") + \"'\").join(' or ');\nreturn [{ json: { q: \"(\" + names + \") and mimeType = 'application/vnd.google-apps.document' and modifiedTime > '\" + since + \"' and trashed = false\" } }];"
+      }
+    },
+    {
+      "id": "e2a37013-38d4-54ca-89af-e2b2e2e6ccde",
+      "name": "Find new transcripts",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "resource": "fileFolder",
+        "searchMethod": "query",
+        "queryString": "={{ $json.q }}",
+        "returnAll": false,
+        "limit": 50,
+        "filter": {},
+        "options": {
+          "fields": [
+            "id",
+            "name",
+            "createdTime",
+            "modifiedTime",
+            "webViewLink"
+          ]
+        }
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "__CRED_GDRIVE_ID__",
+          "name": "__CRED_GDRIVE_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "7d04a9ef-0202-5ffd-afbd-c317930e0bcb",
+      "name": "One transcript at a time",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1440,
+        0
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "d9f51de1-6542-5889-a3b2-0b01168336ab",
+      "name": "Build transcript event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return { json: { op: 'log', event_type: 'transcript_found', source: 'google_drive',\n  idempotency_key: 'transcript:' + $json.id, occurred_at: $json.createdTime,\n  payload: { file_id: $json.id, name: $json.name, url: $json.webViewLink, created: $json.createdTime } } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "f37f5c76-d9df-56aa-9020-92f5ad5f7357",
+      "name": "Log transcript",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1920,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__EVENT_LOGGER_WORKFLOW_ID__"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "f7150a0c-ca75-57fe-909d-c021f4523d87",
+      "name": "Transcript new?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2160,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "296e0ecc-74f3-56f8-942a-08e738005d75",
+              "leftValue": "={{ $json.duplicate }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "03dd9c67-9d09-5005-92d4-59e0d582d569",
+      "name": "Read transcript",
+      "type": "n8n-nodes-base.googleDocs",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        0
+      ],
+      "parameters": {
+        "operation": "get",
+        "documentURL": "={{ JSON.parse($json.payload).file_id }}",
+        "simple": true
+      },
+      "credentials": {
+        "googleDocsOAuth2Api": {
+          "id": "__CRED_GDOCS_ID__",
+          "name": "__CRED_GDOCS_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "b2be42e1-f923-558c-8df1-0bc1659c65bd",
+      "name": "Find calendar event",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        2640,
+        0
+      ],
+      "parameters": {
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__CALENDAR_ID__"
+        },
+        "returnAll": false,
+        "limit": 20,
+        "options": {
+          "timeMin": "={{ new Date(new Date(JSON.parse($('Log transcript').item.json.payload).created).getTime() - 6*3600e3).toISOString() }}",
+          "timeMax": "={{ JSON.parse($('Log transcript').item.json.payload).created }}",
+          "singleEvents": true
+        }
+      },
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "__CRED_GCAL_ID__",
+          "name": "__CRED_GCAL_NAME__"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "5b7c2863-1e41-5936-8b50-d5ce8130bced",
+      "name": "Match attendees",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2880,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const cfg = $('Load config').first().json.cfg;\nconst own = cfg.booking.internal_email_domains.map(d => d.toLowerCase());\nconst ev = $('Log transcript').first().json; const p = JSON.parse(ev.payload);\nconst title = (p.name || '').split(' - ')[0].replace(/\\s*\\(.*?\\)\\s*$/, '').trim().toLowerCase();\nconst events = $input.all().map(i => i.json).filter(e => e.id);\nconst hit = events.find(e => (e.summary || '').toLowerCase().includes(title)) || null;\nconst emails = hit ? (hit.attendees || []).map(a => (a.email || '').toLowerCase())\n  .filter(e => e && !own.includes(e.split('@')[1])) : [];\nconst text = ($('Read transcript').first().json.content || '').slice(0, cfg.transcripts.max_chars);\nreturn [{ json: { event_id: ev.event_id, file: p, calendar_event: hit ? { id: hit.id, summary: hit.summary } : null, emails, text,\n  attio_filter: { filter: emails.length ? { '$or': emails.map(e => ({ email_addresses: e })) } : { email_addresses: 'no-match@invalid' }, limit: 10 } } }];"
+      }
+    },
+    {
+      "id": "d1e21523-63a5-56e0-8310-33c6c30e61ca",
+      "name": "Find attendees in CRM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3120,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.attio.com/v2/objects/people/records/query",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.attio_filter) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_ATTIO_ID__",
+          "name": "__CRED_ATTIO_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "10138050-9e49-5e59-866c-9a688ff2f189",
+      "name": "Pick deal",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3360,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nconst attr = (rec, slug) => {\n  const a = ((rec && rec.values) || {})[slug];\n  if (!a || !a.length) return null;\n  const x = a[0];\n  if (x.status) return x.status.title;\n  if (x.option) return x.option.title;\n  if ('target_record_id' in x) return x.target_record_id;\n  if ('currency_value' in x) return x.currency_value;\n  if ('email_address' in x) return x.email_address;\n  if ('value' in x) return x.value;\n  return null;\n};\nconst attrs = (rec, slug) => (((rec && rec.values) || {})[slug] || [])\n  .map(x => x.target_record_id ?? x.option?.title ?? x.email_address ?? x.value);\nconst stageSince = (rec, cfg) => {\n  const a = ((rec && rec.values) || {})[cfg.crm.stage_attribute] || [];\n  return a.length ? a[0].active_from : null;\n};\nconst today = () => new Date().toISOString().slice(0, 10);\n\nconst cfg = $('Load config').first().json.cfg; const m = $('Match attendees').first().json;\nconst people = $json.data || [];\nconst dealIds = people.flatMap(p => attrs(p, 'associated_deals'));\nconst companyIds = people.map(p => attr(p, 'company')).filter(Boolean);\nreturn [{ json: { ...m, matched: dealIds.length > 0, deal_id: dealIds[0] || null, company_id: companyIds[0] || null,\n  people: people.map(p => ({ id: p.id.record_id, email: attr(p, 'email_addresses') })) } }];"
+      }
+    },
+    {
+      "id": "704934ae-610c-56c6-990f-996a1678d166",
+      "name": "Matched a deal?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3600,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ca6a9860-e0ca-5055-9377-7bc5be94ee7d",
+              "leftValue": "={{ $json.matched }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "952c07e7-c7b3-5650-8bdf-5618029c3955",
+      "name": "LLM: summarise call",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3840,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Load config').first().json.cfg.llm.base_url }}/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $('Load config').first().json.cfg.llm.models.summarising, temperature: 0.2, response_format: { type: 'json_object' }, messages: [ { role: 'system', content: $('Load config').first().json.cfg.prompts.call_summary_system + '\\n\\nICP rules: ' + JSON.stringify($('Load config').first().json.cfg.icp) }, { role: 'user', content: $json.text } ] }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_LLM_ID__",
+          "name": "__CRED_LLM_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "7319c663-886b-5724-93d5-d96324d68ee0",
+      "name": "Build note",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4080,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const m = $('Pick deal').first().json; let s;\ntry { s = JSON.parse($json.choices[0].message.content); } catch (e) { throw new Error('LLM summary was not JSON'); }\nconst list = a => (a || []).map(x => '- ' + x).join('\\n') || '- none stated';\nconst md = '## Call summary (AI draft, check against transcript)\\n' + (s.summary || '') +\n  '\\n\\n### Pains\\n' + list(s.pains) + '\\n\\n### ICP signals\\n' + list(s.icp_signals) +\n  '\\n\\n### Objections\\n' + list(s.objections) + '\\n\\n### Next steps\\n' + list(s.next_steps) +\n  '\\n\\n### Suggested stage\\n' + (s.suggested_stage || 'no change') +\n  '\\n\\nTranscript: ' + m.file.url;\nreturn [{ json: { note: { data: { parent_object: $('Load config').first().json.cfg.crm.deal_object, parent_record_id: m.deal_id,\n  title: 'Call: ' + (m.calendar_event ? m.calendar_event.summary : m.file.name), format: 'markdown', content: md } }, summary: s, m } }];"
+      }
+    },
+    {
+      "id": "bbcbf207-d02b-58ea-80e2-a88b2b042509",
+      "name": "Attach note to deal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4320,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.attio.com/v2/notes",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.note) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_ATTIO_ID__",
+          "name": "__CRED_ATTIO_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "a3eade36-d7d4-519b-8846-a4c8c0dff3d2",
+      "name": "Outcome noted",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4560,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: { op: 'outcome', event_id: $('Build note').first().json.m.event_id, outcome: 'done', detail: 'note ' + (($json.data || {}).id || {}).note_id } }];"
+      }
+    },
+    {
+      "id": "4424de7f-d4c8-5f10-b5ca-718f934a5f66",
+      "name": "Log note outcome",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        4800,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__EVENT_LOGGER_WORKFLOW_ID__"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "54c08d87-50a9-5e42-aa04-55dc818ee97a",
+      "name": "Agent webhook set?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        5040,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d09f6b03-4930-5235-bb3e-783be3a8f680",
+              "leftValue": "={{ $('Load config').first().json.cfg.agent.webhook_url }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b45455b8-4f26-54cd-9271-bd267fbcb4ef",
+      "name": "Wake agent for follow-up",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5280,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Load config').first().json.cfg.agent.webhook_url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ client_id: '__CLIENT_ID__', event: 'call_summarised', deal_id: $('Build note').first().json.m.deal_id, transcript_url: $('Build note').first().json.m.file.url, summary: $('Build note').first().json.summary, instructions: 'Draft follow-up email and CRM field updates for human approval. Do not send.' }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_AGENT_ID__",
+          "name": "__CRED_AGENT_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "9e75f113-957a-5d40-aa67-75eaebe90dca",
+      "name": "Notify note",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        5520,
+        0
+      ],
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Load config').first().json.cfg.notifications.slack_channel_id }}"
+        },
+        "text": "=:clipboard: Call note added to the deal for *{{ $('Build note').first().json.note.data.title }}*. Suggested stage: {{ $('Build note').first().json.summary.suggested_stage || 'no change' }}. Field changes are suggestions only; update the CRM yourself.",
+        "otherOptions": {
+          "includeLinkToWorkflow": true
+        }
+      },
+      "credentials": {
+        "slackApi": {
+          "id": "__CRED_SLACK_ID__",
+          "name": "__CRED_SLACK_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "70b95cd2-13a7-5ec1-abf5-d957530a99ce",
+      "name": "Flag unmatched transcript",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        5760,
+        0
+      ],
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Load config').first().json.cfg.notifications.slack_channel_id }}"
+        },
+        "text": "=:mag: Transcript *{{ $json.file.name }}* could not be matched to a deal (attendees: {{ $json.emails.join(', ') || 'none found' }}). <{{ $json.file.url }}|Open>",
+        "otherOptions": {
+          "includeLinkToWorkflow": true
+        }
+      },
+      "credentials": {
+        "slackApi": {
+          "id": "__CRED_SLACK_ID__",
+          "name": "__CRED_SLACK_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "28dd55b5-9e62-5196-8a64-910631db3664",
+      "name": "Outcome unmatched",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6000,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: { op: 'outcome', event_id: $('Pick deal').first().json.event_id, outcome: 'skipped', detail: 'no matching deal' } }];"
+      }
+    },
+    {
+      "id": "159a1faa-cb9b-5808-86ed-558ab8a2a3a9",
+      "name": "Log unmatched",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        6240,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__EVENT_LOGGER_WORKFLOW_ID__"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every 2 hours": {
+      "main": [
+        [
+          {
+            "node": "Read client config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read client config": {
+      "main": [
+        [
+          {
+            "node": "Parse client config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse client config": {
+      "main": [
+        [
+          {
+            "node": "Load config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load config": {
+      "main": [
+        [
+          {
+            "node": "Build Drive query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Drive query": {
+      "main": [
+        [
+          {
+            "node": "Find new transcripts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find new transcripts": {
+      "main": [
+        [
+          {
+            "node": "One transcript at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One transcript at a time": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Build transcript event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build transcript event": {
+      "main": [
+        [
+          {
+            "node": "Log transcript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log transcript": {
+      "main": [
+        [
+          {
+            "node": "Transcript new?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transcript new?": {
+      "main": [
+        [
+          {
+            "node": "Read transcript",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "One transcript at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read transcript": {
+      "main": [
+        [
+          {
+            "node": "Find calendar event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find calendar event": {
+      "main": [
+        [
+          {
+            "node": "Match attendees",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match attendees": {
+      "main": [
+        [
+          {
+            "node": "Find attendees in CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find attendees in CRM": {
+      "main": [
+        [
+          {
+            "node": "Pick deal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick deal": {
+      "main": [
+        [
+          {
+            "node": "Matched a deal?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Matched a deal?": {
+      "main": [
+        [
+          {
+            "node": "LLM: summarise call",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Flag unmatched transcript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LLM: summarise call": {
+      "main": [
+        [
+          {
+            "node": "Build note",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build note": {
+      "main": [
+        [
+          {
+            "node": "Attach note to deal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Attach note to deal": {
+      "main": [
+        [
+          {
+            "node": "Outcome noted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Outcome noted": {
+      "main": [
+        [
+          {
+            "node": "Log note outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log note outcome": {
+      "main": [
+        [
+          {
+            "node": "Agent webhook set?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent webhook set?": {
+      "main": [
+        [
+          {
+            "node": "Wake agent for follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify note",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wake agent for follow-up": {
+      "main": [
+        [
+          {
+            "node": "Notify note",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify note": {
+      "main": [
+        [
+          {
+            "node": "One transcript at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Flag unmatched transcript": {
+      "main": [
+        [
+          {
+            "node": "Outcome unmatched",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Outcome unmatched": {
+      "main": [
+        [
+          {
+            "node": "Log unmatched",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log unmatched": {
+      "main": [
+        [
+          {
+            "node": "One transcript at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "__TIMEZONE__",
+    "errorWorkflow": "__ERROR_WORKFLOW_ID__",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "smoothsales": {
+      "template": "04-meet-transcript-to-crm-note.json",
+      "description": "Find new Meet transcripts in Drive, match attendees to a deal, LLM summary as a CRM note, optional agent wake-up. Never edits stage or fields.",
+      "client_id": "__CLIENT_ID__"
+    }
+  },
+  "tags": []
+}

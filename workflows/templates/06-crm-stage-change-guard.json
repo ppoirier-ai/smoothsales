@@ -1,0 +1,594 @@
+{
+  "name": "smoothsales · __CLIENT_ID__ · 06 CRM stage change guard",
+  "nodes": [
+    {
+      "id": "f532f7bd-a676-5def-bf7d-e2760a4790fd",
+      "name": "Attio webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ss/__CLIENT_ID__/__WEBHOOK_TOKEN__/attio",
+        "responseMode": "onReceived",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "webhookId": "6e0fb791-f70d-596d-96f8-1065b5d7941a"
+    },
+    {
+      "id": "550ad530-062b-55cb-a81f-c11edffde6b7",
+      "name": "Read client config",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "/files/clients/__CLIENT_ID__/client.json",
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "627449a8-ecfa-578e-9853-6b9c33b6029b",
+      "name": "Parse client config",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "operation": "fromJson",
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "2793bc70-fcd5-565f-91d4-56e79bab3adc",
+      "name": "Load config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Loads this client's config and re-emits the trigger items unchanged.\n// Every downstream node reads config with $('Load config').first().json.cfg\nconst cfg = $('Parse client config').first().json.data;\nif (!cfg || cfg.client_id !== '__CLIENT_ID__') {\n  throw new Error('client.json missing or client_id mismatch (expected __CLIENT_ID__)');\n}\nconst trig = $('Attio webhook').all();\nreturn trig.map(i => ({ json: { ...i.json, cfg } }));"
+      }
+    },
+    {
+      "id": "92411f54-d153-58f8-a86f-fc70150dcf8e",
+      "name": "Extract deal events",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// The payload is only a hint: we re-read the deal from Attio, so a forged call\n// can at worst cause a re-read. See SPEC.md for optional signature checking.\nconst cfg = $('Load config').first().json.cfg; const out = [];\nfor (const it of $input.all()) {\n  const body = it.json.body || {};\n  for (const e of (body.events || [])) {\n    if (!['record.updated', 'record.created'].includes(e.event_type)) continue;\n    const id = e.id || {};\n    if (id.object_id !== cfg.crm.deal_object_id) continue;\n    if (e.event_type === 'record.updated' && id.attribute_id !== cfg.crm.stage_attribute_id) continue;\n    out.push({ json: { deal_id: id.record_id, attio_event: e.event_type, actor: e.actor || null } });\n  }\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "4b54481e-3607-519a-be77-62766d4f5ebc",
+      "name": "Get deal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.attio.com/v2/objects/{{ $('Load config').first().json.cfg.crm.deal_object }}/records/{{ $json.deal_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_ATTIO_ID__",
+          "name": "__CRED_ATTIO_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "42ca05f5-b881-5aa0-9176-9d5b454680ee",
+      "name": "Last logged stage",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1440,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COALESCE((SELECT to_stage FROM sales_events WHERE client_id = $1 AND deal_id = $2 AND event_type LIKE 'stage_changed%' ORDER BY occurred_at DESC LIMIT 1), '') AS last_stage;",
+        "options": {
+          "queryBatching": "independently",
+          "queryReplacement": "={{ ['__CLIENT_ID__', $json.data.id.record_id] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_PG_ID__",
+          "name": "__CRED_PG_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "10aa86b7-977c-521c-9ed7-8114b60f2e45",
+      "name": "Validate transition",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nconst attr = (rec, slug) => {\n  const a = ((rec && rec.values) || {})[slug];\n  if (!a || !a.length) return null;\n  const x = a[0];\n  if (x.status) return x.status.title;\n  if (x.option) return x.option.title;\n  if ('target_record_id' in x) return x.target_record_id;\n  if ('currency_value' in x) return x.currency_value;\n  if ('email_address' in x) return x.email_address;\n  if ('value' in x) return x.value;\n  return null;\n};\nconst attrs = (rec, slug) => (((rec && rec.values) || {})[slug] || [])\n  .map(x => x.target_record_id ?? x.option?.title ?? x.email_address ?? x.value);\nconst stageSince = (rec, cfg) => {\n  const a = ((rec && rec.values) || {})[cfg.crm.stage_attribute] || [];\n  return a.length ? a[0].active_from : null;\n};\nconst today = () => new Date().toISOString().slice(0, 10);\n\nconst cfg = $('Load config').first().json.cfg;\nconst d = $('Get deal').item.json.data; const S = cfg.crm.stage_attribute;\nconst to = attr(d, S); const from = $json.last_stage || null; const since = stageSince(d, cfg);\nconst sc = cfg.stages.find(s => s.title === to);\nconst tr = cfg.transitions.find(t => t.from === from && t.to === to);\nconst shortcut = (cfg.allowed_shortcuts || []).find(t => t.from === from && t.to === to);\nconst problems = [];\nif (!sc) problems.push('stage \"' + to + '\" is not in config');\nelse {\n  if (from && !tr && !shortcut) problems.push('transition ' + from + ' -> ' + to + ' is not in the process');\n  for (const f of (sc.required_fields || [])) { const val = f === 'associated_people' ? attrs(d, f).length : attr(d, f); if (val === null || val === false || val === 0 || val === '') problems.push('missing ' + f); }\n  for (const [f, val] of Object.entries(sc.required_values || {})) if (attr(d, f) !== val) problems.push(f + ' must be \"' + val + '\"');\n}\nreturn { json: { changed: from !== to, op: 'log', event_type: 'stage_changed', source: 'attio:webhook',\n  idempotency_key: 'stage:' + d.id.record_id + ':' + to + ':' + since, deal_id: d.id.record_id,\n  from_stage: from, to_stage: to, kpi: tr ? tr.kpi : (shortcut ? 'Shortcut' : null), occurred_at: since,\n  payload: { deal_name: attr(d, 'name'), problems, actor: $('Get deal').item.json.actor || null },\n  wake_agent: !!(sc && sc.wake_agent) } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "25aa1437-6760-5e50-89f4-7dc75184c626",
+      "name": "Stage changed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1920,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "04843723-edab-52df-a7e5-23cbdabace84",
+              "leftValue": "={{ $json.changed }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "9b29f553-b94d-5daf-8319-f8a6aa4c9601",
+      "name": "Log stage change",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2160,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__EVENT_LOGGER_WORKFLOW_ID__"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "55ebd2aa-836c-54ef-a2fd-0c092f81bd36",
+      "name": "Change new?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2400,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "296e0ecc-74f3-56f8-942a-08e738005d75",
+              "leftValue": "={{ $json.duplicate }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "4d7107e5-4ea8-5d51-af49-06265a4ecaeb",
+      "name": "Stamp stage entered",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2640,
+        0
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://api.attio.com/v2/objects/{{ $('Load config').first().json.cfg.crm.deal_object }}/records/{{ $json.deal_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ data: { values: { [$('Load config').first().json.cfg.fields.stage_entered_at]: $json.occurred_at || new Date().toISOString(), [$('Load config').first().json.cfg.fields.last_automation_event_id]: $json.event_id } } }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_ATTIO_ID__",
+          "name": "__CRED_ATTIO_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "b532605f-8d15-5903-9f1b-d94a5436714e",
+      "name": "Rule broken?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2880,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d35cd8e3-ffc9-5697-b239-e5f72a59fa76",
+              "leftValue": "={{ JSON.parse($('Log stage change').item.json.payload).problems.length }}",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              },
+              "rightValue": 0
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c0a23117-1850-59fc-aeca-cff4951fc828",
+      "name": "Alert rule broken",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        3120,
+        0
+      ],
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Load config').first().json.cfg.notifications.slack_channel_id }}"
+        },
+        "text": "=:warning: *{{ JSON.parse($('Log stage change').item.json.payload).deal_name }}* moved {{ $('Log stage change').item.json.from_stage || '(new)' }} → {{ $('Log stage change').item.json.to_stage }} but: {{ JSON.parse($('Log stage change').item.json.payload).problems.join('; ') }}. Fix the deal in the CRM; the change was logged, not reverted.",
+        "otherOptions": {
+          "includeLinkToWorkflow": true
+        }
+      },
+      "credentials": {
+        "slackApi": {
+          "id": "__CRED_SLACK_ID__",
+          "name": "__CRED_SLACK_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "6f36a33f-4d52-595c-9806-04bf5efd47ce",
+      "name": "Wake agent for this stage?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3360,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e8f037ed-bd53-5184-88b1-aa5e9f093a6b",
+              "leftValue": "={{ $('Validate transition').item.json.wake_agent && !!$('Load config').first().json.cfg.agent.webhook_url }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "38bf5feb-531e-5a16-a257-7e0b691f4831",
+      "name": "Wake agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3600,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Load config').first().json.cfg.agent.webhook_url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ client_id: '__CLIENT_ID__', event: 'stage_changed', deal_id: $('Log stage change').item.json.deal_id, from_stage: $('Log stage change').item.json.from_stage, to_stage: $('Log stage change').item.json.to_stage, event_id: $('Log stage change').item.json.event_id, instructions: 'Prepare the next-step work for this stage as drafts for human approval. Do not send anything.' }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_AGENT_ID__",
+          "name": "__CRED_AGENT_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Attio webhook": {
+      "main": [
+        [
+          {
+            "node": "Read client config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read client config": {
+      "main": [
+        [
+          {
+            "node": "Parse client config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse client config": {
+      "main": [
+        [
+          {
+            "node": "Load config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load config": {
+      "main": [
+        [
+          {
+            "node": "Extract deal events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract deal events": {
+      "main": [
+        [
+          {
+            "node": "Get deal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get deal": {
+      "main": [
+        [
+          {
+            "node": "Last logged stage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Last logged stage": {
+      "main": [
+        [
+          {
+            "node": "Validate transition",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate transition": {
+      "main": [
+        [
+          {
+            "node": "Stage changed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stage changed?": {
+      "main": [
+        [
+          {
+            "node": "Log stage change",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log stage change": {
+      "main": [
+        [
+          {
+            "node": "Change new?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Change new?": {
+      "main": [
+        [
+          {
+            "node": "Stamp stage entered",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stamp stage entered": {
+      "main": [
+        [
+          {
+            "node": "Rule broken?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rule broken?": {
+      "main": [
+        [
+          {
+            "node": "Alert rule broken",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wake agent for this stage?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert rule broken": {
+      "main": [
+        [
+          {
+            "node": "Wake agent for this stage?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wake agent for this stage?": {
+      "main": [
+        [
+          {
+            "node": "Wake agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "__TIMEZONE__",
+    "errorWorkflow": "__ERROR_WORKFLOW_ID__",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "smoothsales": {
+      "template": "06-crm-stage-change-guard.json",
+      "description": "Attio webhook on deal stage change: log it with its KPI label, check the transition and required fields against config, alert on violations, optionally wake the agent.",
+      "client_id": "__CLIENT_ID__"
+    }
+  },
+  "tags": []
+}

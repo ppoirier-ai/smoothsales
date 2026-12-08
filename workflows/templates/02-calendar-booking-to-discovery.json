@@ -1,0 +1,734 @@
+{
+  "name": "smoothsales · __CLIENT_ID__ · 02 Calendar booking to Discovery",
+  "nodes": [
+    {
+      "id": "0730f657-b769-55d2-96ae-d911edfb2c45",
+      "name": "New calendar event",
+      "type": "n8n-nodes-base.googleCalendarTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyX",
+              "value": 5,
+              "unit": "minutes"
+            }
+          ]
+        },
+        "calendarId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__CALENDAR_ID__"
+        },
+        "triggerOn": "eventCreated",
+        "options": {}
+      },
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "__CRED_GCAL_ID__",
+          "name": "__CRED_GCAL_NAME__"
+        }
+      }
+    },
+    {
+      "id": "e54ba4d4-d6d5-501a-a661-063bb8c1a8ce",
+      "name": "Read client config",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "/files/clients/__CLIENT_ID__/client.json",
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "307b0c73-c6e7-509b-ae17-ceba9928a9e0",
+      "name": "Parse client config",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "operation": "fromJson",
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "80a0d6b5-2adf-5cee-ad85-f71f2c4865c7",
+      "name": "Load config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Loads this client's config and re-emits the trigger items unchanged.\n// Every downstream node reads config with $('Load config').first().json.cfg\nconst cfg = $('Parse client config').first().json.data;\nif (!cfg || cfg.client_id !== '__CLIENT_ID__') {\n  throw new Error('client.json missing or client_id mismatch (expected __CLIENT_ID__)');\n}\nconst trig = $('New calendar event').all();\nreturn trig.map(i => ({ json: { ...i.json, cfg } }));"
+      }
+    },
+    {
+      "id": "a26a2327-59ee-511c-bc37-45359f344a3f",
+      "name": "Filter bookings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Keep events that look like a prospect booking: at least one attendee outside\n// the client's own domains, optionally matching the booking title pattern.\nconst cfg = $('Load config').first().json.cfg;\nconst own = (cfg.booking.internal_email_domains || []).map(d => d.toLowerCase());\nconst titleRe = cfg.booking.title_regex ? new RegExp(cfg.booking.title_regex, 'i') : null;\nconst out = [];\nfor (const it of $input.all()) {\n  const ev = it.json;\n  if (!ev.id || ev.status === 'cancelled') continue;\n  if (titleRe && !titleRe.test(ev.summary || '')) continue;\n  const ext = (ev.attendees || []).map(a => (a.email || '').toLowerCase())\n    .filter(e => e && !own.includes(e.split('@')[1]) && !e.endsWith('calendar.google.com'));\n  if (!ext.length) continue;\n  out.push({ json: { op: 'log', event_type: 'meeting_booked', source: 'google_calendar',\n    idempotency_key: 'gcal:' + ev.id, person_email: ext[0], occurred_at: ev.created,\n    payload: { calendar_event_id: ev.id, summary: ev.summary, start: ev.start, attendees: ext, htmlLink: ev.htmlLink } } });\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "965036d5-a59b-57b3-8d94-5c2e87d6dd65",
+      "name": "Log booking event",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__EVENT_LOGGER_WORKFLOW_ID__"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "3a06aba9-b701-5de5-9e89-bcae59639867",
+      "name": "New event?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "296e0ecc-74f3-56f8-942a-08e738005d75",
+              "leftValue": "={{ $json.duplicate }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "92038e31-5897-5c02-a135-62c69d628c63",
+      "name": "Find person by email",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.attio.com/v2/objects/people/records/query",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ filter: { email_addresses: $json.person_email }, limit: 1 }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_ATTIO_ID__",
+          "name": "__CRED_ATTIO_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "0364cb94-7377-536d-bd62-297ddbddcf2e",
+      "name": "Find person's deals",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1920,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.attio.com/v2/objects/{{ $('Load config').first().json.cfg.crm.deal_object }}/records/query",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ filter: { associated_people: { target_object: 'people', target_record_id: ($json.data[0] || {id:{}}).id.record_id || '00000000-0000-0000-0000-000000000000' } }, limit: 50 }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_ATTIO_ID__",
+          "name": "__CRED_ATTIO_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "d060e3ff-7c28-556c-91d9-8d054bb1d565",
+      "name": "Choose deal",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2160,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nconst attr = (rec, slug) => {\n  const a = ((rec && rec.values) || {})[slug];\n  if (!a || !a.length) return null;\n  const x = a[0];\n  if (x.status) return x.status.title;\n  if (x.option) return x.option.title;\n  if ('target_record_id' in x) return x.target_record_id;\n  if ('currency_value' in x) return x.currency_value;\n  if ('email_address' in x) return x.email_address;\n  if ('value' in x) return x.value;\n  return null;\n};\nconst attrs = (rec, slug) => (((rec && rec.values) || {})[slug] || [])\n  .map(x => x.target_record_id ?? x.option?.title ?? x.email_address ?? x.value);\nconst stageSince = (rec, cfg) => {\n  const a = ((rec && rec.values) || {})[cfg.crm.stage_attribute] || [];\n  return a.length ? a[0].active_from : null;\n};\nconst today = () => new Date().toISOString().slice(0, 10);\n\nconst cfg = $('Load config').first().json.cfg;\nconst ev = $('Log booking event').item.json;\nconst deals = ($json.data || []);\nconst from = cfg.booking.from_stages;\nconst d = deals.find(r => from.includes(attr(r, cfg.crm.stage_attribute)));\nif (!d) return { json: { matched: false, ev } };\nconst fromStage = attr(d, cfg.crm.stage_attribute);\nconst tr = cfg.transitions.find(t => t.from === fromStage && t.to === cfg.booking.to_stage);\nreturn { json: { matched: true, ev, deal_id: d.id.record_id, deal_name: attr(d, 'name'), from_stage: fromStage,\n  kpi: tr ? tr.kpi : 'Shortcut: ' + fromStage + ' -> ' + cfg.booking.to_stage } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "fa1ebc8c-4bef-5cd5-a6bd-cbfb444c6a8a",
+      "name": "Deal found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2400,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ca6a9860-e0ca-5055-9377-7bc5be94ee7d",
+              "leftValue": "={{ $json.matched }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b922eefa-5683-5e61-bf9f-6f1c6520cf14",
+      "name": "Build stage event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const j = $json; const cfg = $('Load config').first().json.cfg;\nreturn { json: { op: 'log', event_type: 'stage_changed', source: 'n8n:booking',\n  idempotency_key: 'stage:' + j.deal_id + ':' + cfg.booking.to_stage + ':' + j.ev.payload.calendar_event_id,\n  deal_id: j.deal_id, person_email: j.ev.person_email, from_stage: j.from_stage, to_stage: cfg.booking.to_stage,\n  kpi: j.kpi, payload: { booking_event_id: j.ev.event_id, deal_name: j.deal_name, start: j.ev.payload.start } } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "79662ec1-83df-5558-a571-a7c96accd090",
+      "name": "Log stage change",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2880,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__EVENT_LOGGER_WORKFLOW_ID__"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "d71ec59b-34f3-5de7-94e0-7cd985ccf564",
+      "name": "Stage change new?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3120,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "296e0ecc-74f3-56f8-942a-08e738005d75",
+              "leftValue": "={{ $json.duplicate }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "0c8d8a13-347b-5663-97c6-a55232bda76f",
+      "name": "Move deal to Discovery",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3360,
+        0
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://api.attio.com/v2/objects/{{ $('Load config').first().json.cfg.crm.deal_object }}/records/{{ $json.deal_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ data: { values: { [$('Load config').first().json.cfg.crm.stage_attribute]: $json.to_stage, [$('Load config').first().json.cfg.fields.discovery_call_at]: ($json.payload ? JSON.parse($json.payload).start : {}).dateTime || null, [$('Load config').first().json.cfg.fields.stage_entered_at]: new Date().toISOString(), [$('Load config').first().json.cfg.fields.next_step]: 'Hold discovery call', [$('Load config').first().json.cfg.fields.last_automation_event_id]: $json.event_id } } }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_ATTIO_ID__",
+          "name": "__CRED_ATTIO_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "5e9123ad-6473-5202-a6e3-a4258bb7c2b1",
+      "name": "Outcome done",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3600,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return { json: { op: 'outcome', event_id: $('Log stage change').item.json.event_id, outcome: 'done', detail: 'deal moved to ' + $('Log stage change').item.json.to_stage } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "da5b8f59-7320-51a9-a4ff-b4068ce227fc",
+      "name": "Log outcome",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        3840,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__EVENT_LOGGER_WORKFLOW_ID__"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "dc6332a0-c0d2-5958-a36c-44cffdb8942c",
+      "name": "Notify booking",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        4080,
+        0
+      ],
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Load config').first().json.cfg.notifications.slack_channel_id }}"
+        },
+        "text": "=:calendar: Discovery call booked: *{{ $('Log stage change').item.json.payload ? JSON.parse($('Log stage change').item.json.payload).deal_name : '' }}* ({{ $('Log stage change').item.json.person_email }}) moved {{ $('Log stage change').item.json.from_stage }} → {{ $('Log stage change').item.json.to_stage }}.",
+        "otherOptions": {
+          "includeLinkToWorkflow": true
+        }
+      },
+      "credentials": {
+        "slackApi": {
+          "id": "__CRED_SLACK_ID__",
+          "name": "__CRED_SLACK_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "e17b7c57-e39a-512c-9554-dbb68f10d510",
+      "name": "Ask about unknown booker",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        4320,
+        0
+      ],
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Load config').first().json.cfg.notifications.slack_channel_id }}"
+        },
+        "text": "=:grey_question: Calendar booking from *{{ $json.ev.person_email }}* ({{ $json.ev.payload.summary }}) has no open deal in {{ $('Load config').first().json.cfg.booking.from_stages.join(', ') }}. Create or link the person and deal in the CRM; the next reconciliation will pick it up.",
+        "otherOptions": {
+          "includeLinkToWorkflow": true
+        }
+      },
+      "credentials": {
+        "slackApi": {
+          "id": "__CRED_SLACK_ID__",
+          "name": "__CRED_SLACK_NAME__"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "a3441ac9-5e3d-54bc-bcbc-38a0da5729dc",
+      "name": "Outcome skipped",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4560,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return { json: { op: 'outcome', event_id: $('Deal found?').item.json.ev.event_id, outcome: 'skipped', detail: 'no matching open deal' } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "58df4600-db21-5eb3-892b-2581f936d112",
+      "name": "Log skipped",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        4800,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__EVENT_LOGGER_WORKFLOW_ID__"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    }
+  ],
+  "connections": {
+    "New calendar event": {
+      "main": [
+        [
+          {
+            "node": "Read client config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read client config": {
+      "main": [
+        [
+          {
+            "node": "Parse client config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse client config": {
+      "main": [
+        [
+          {
+            "node": "Load config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load config": {
+      "main": [
+        [
+          {
+            "node": "Filter bookings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter bookings": {
+      "main": [
+        [
+          {
+            "node": "Log booking event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log booking event": {
+      "main": [
+        [
+          {
+            "node": "New event?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New event?": {
+      "main": [
+        [
+          {
+            "node": "Find person by email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find person by email": {
+      "main": [
+        [
+          {
+            "node": "Find person's deals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find person's deals": {
+      "main": [
+        [
+          {
+            "node": "Choose deal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Choose deal": {
+      "main": [
+        [
+          {
+            "node": "Deal found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deal found?": {
+      "main": [
+        [
+          {
+            "node": "Build stage event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ask about unknown booker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build stage event": {
+      "main": [
+        [
+          {
+            "node": "Log stage change",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log stage change": {
+      "main": [
+        [
+          {
+            "node": "Stage change new?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stage change new?": {
+      "main": [
+        [
+          {
+            "node": "Move deal to Discovery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Move deal to Discovery": {
+      "main": [
+        [
+          {
+            "node": "Outcome done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Outcome done": {
+      "main": [
+        [
+          {
+            "node": "Log outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log outcome": {
+      "main": [
+        [
+          {
+            "node": "Notify booking",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask about unknown booker": {
+      "main": [
+        [
+          {
+            "node": "Outcome skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Outcome skipped": {
+      "main": [
+        [
+          {
+            "node": "Log skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "__TIMEZONE__",
+    "errorWorkflow": "__ERROR_WORKFLOW_ID__",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "smoothsales": {
+      "template": "02-calendar-booking-to-discovery.json",
+      "description": "Google Calendar booking -> find the person and their open deal in Attio -> move to Discovery call. Unknown bookers are flagged, never auto-created.",
+      "client_id": "__CLIENT_ID__"
+    }
+  },
+  "tags": []
+}

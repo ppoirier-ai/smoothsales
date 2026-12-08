@@ -1,0 +1,673 @@
+// smoothsales example client config (JSONC: comments allowed, stripped by tools/build_workflows.py).
+// Copy clients/example to clients/<your_client_id>/, edit, then run:
+//   python3 tools/build_workflows.py render <your_client_id>
+// This writes client.json (read at runtime from /files/clients/<id>/client.json) and
+// clients/<id>/workflows/*.json ready to import. Never put secrets here: API keys and
+// OAuth tokens live only in n8n's encrypted credential store; this file only names them.
+{
+  // Lowercase id; must equal the folder name. Used in webhook paths, the event log and the DB role (ss_<id>).
+  "client_id": "example",
+  "display_name": "Example Co",
+  // IANA timezone for schedules and dates.
+  "timezone": "UTC",
+
+  // ---- CRM (Attio REST API v2). IDs come from Attio: list objects / attributes.
+  "crm": {
+    "provider": "attio",
+    "deal_object": "deals",
+    "deal_object_id": "REPLACE_WITH_DEALS_OBJECT_ID",
+    "stage_attribute": "stage",
+    "stage_attribute_id": "REPLACE_WITH_STAGE_ATTRIBUTE_ID",
+    // Random path segment for the Attio webhook URL: https://<n8n>/webhook/ss/<client_id>/<token>/attio
+    // Generate with: openssl rand -hex 16. Treat like a password; do not share.
+    "webhook_path_token": "REPLACE_WITH_RANDOM_HEX_TOKEN"
+  },
+
+  // ---- Logical field -> CRM attribute slug. Rename here if your CRM uses other slugs.
+  "fields": {
+    "discovery_call_at": "discovery_call_at",
+    "stage_entered_at": "stage_entered_at",
+    "next_step": "next_step",
+    "next_step_date": "next_step_date",
+    "last_automation_event_id": "last_automation_event_id",
+    "touch_count": "touch_count",
+    "last_touch_date": "last_touch_date",
+    "last_reply_date": "last_reply_date",
+    "loss_reason": "loss_reason",
+    "nurture_since": "nurture_since",
+    "automation_paused": "automation_paused"
+  },
+
+  // ---- Stages in process order. title must match the CRM status title exactly.
+  // stuck_after_days: nightly flag threshold (null = never). required_fields: must be non-empty in this stage.
+  // required_values: field must equal value. terminal: no next-step/contact checks. wake_agent: call agent.webhook_url on entry.
+  "stages": [
+    {
+      "title": "Target list",
+      "crm_status_id": "REPLACE_WITH_ATTIO_STATUS_ID",
+      "stuck_after_days": null,
+      "required_fields": [
+        "source_channel"
+      ],
+      "required_values": {},
+      "terminal": false,
+      "wake_agent": false
+    },
+    {
+      "title": "Contacted",
+      "crm_status_id": "REPLACE_WITH_ATTIO_STATUS_ID",
+      "stuck_after_days": 30,
+      "required_fields": [
+        "associated_people"
+      ],
+      "required_values": {},
+      "terminal": false,
+      "wake_agent": false
+    },
+    {
+      "title": "Discovery call",
+      "crm_status_id": "REPLACE_WITH_ATTIO_STATUS_ID",
+      "stuck_after_days": 14,
+      "required_fields": [
+        "associated_people",
+        "discovery_call_at"
+      ],
+      "required_values": {},
+      "terminal": false,
+      "wake_agent": false
+    },
+    {
+      "title": "Qualification",
+      "crm_status_id": "REPLACE_WITH_ATTIO_STATUS_ID",
+      "stuck_after_days": 14,
+      "required_fields": [
+        "associated_people"
+      ],
+      "required_values": {},
+      "terminal": false,
+      "wake_agent": true
+    },
+    {
+      "title": "Site visit",
+      "crm_status_id": "REPLACE_WITH_ATTIO_STATUS_ID",
+      "stuck_after_days": 21,
+      "required_fields": [
+        "icp_checks_passed"
+      ],
+      "required_values": {
+        "qualification_result": "Qualified"
+      },
+      "terminal": false,
+      "wake_agent": true
+    },
+    {
+      "title": "Proposal sent",
+      "crm_status_id": "REPLACE_WITH_ATTIO_STATUS_ID",
+      "stuck_after_days": 21,
+      "required_fields": [
+        "site_visit_date",
+        "proposal_sent_date"
+      ],
+      "required_values": {
+        "site_visit_result": "Pass"
+      },
+      "terminal": false,
+      "wake_agent": false
+    },
+    {
+      "title": "Contract sent",
+      "crm_status_id": "REPLACE_WITH_ATTIO_STATUS_ID",
+      "stuck_after_days": 21,
+      "required_fields": [
+        "contract_sent_date",
+        "value"
+      ],
+      "required_values": {},
+      "terminal": false,
+      "wake_agent": false
+    },
+    {
+      "title": "Paid PoC",
+      "crm_status_id": "REPLACE_WITH_ATTIO_STATUS_ID",
+      "stuck_after_days": 90,
+      "required_fields": [
+        "contract_signed_date",
+        "poc_start_date"
+      ],
+      "required_values": {},
+      "terminal": false,
+      "wake_agent": true
+    },
+    {
+      "title": "PoC retry",
+      "crm_status_id": "REPLACE_WITH_ATTIO_STATUS_ID",
+      "stuck_after_days": 30,
+      "required_fields": [
+        "poc_attempts"
+      ],
+      "required_values": {
+        "poc_result": "Fail - retry"
+      },
+      "terminal": false,
+      "wake_agent": false
+    },
+    {
+      "title": "Paying customer",
+      "crm_status_id": "REPLACE_WITH_ATTIO_STATUS_ID",
+      "stuck_after_days": null,
+      "required_fields": [
+        "license_start_date",
+        "renewal_date",
+        "value"
+      ],
+      "required_values": {
+        "poc_result": "Pass"
+      },
+      "terminal": true,
+      "wake_agent": false
+    },
+    {
+      "title": "Nurture",
+      "crm_status_id": "REPLACE_WITH_ATTIO_STATUS_ID",
+      "stuck_after_days": 180,
+      "required_fields": [
+        "loss_reason",
+        "nurture_since"
+      ],
+      "required_values": {},
+      "terminal": true,
+      "wake_agent": false
+    },
+    {
+      "title": "Disqualified",
+      "crm_status_id": "REPLACE_WITH_ATTIO_STATUS_ID",
+      "stuck_after_days": 30,
+      "required_fields": [
+        "loss_reason"
+      ],
+      "required_values": {},
+      "terminal": true,
+      "wake_agent": false
+    },
+    {
+      "title": "Former prospect",
+      "crm_status_id": "REPLACE_WITH_ATTIO_STATUS_ID",
+      "stuck_after_days": null,
+      "required_fields": [
+        "loss_reason"
+      ],
+      "required_values": {},
+      "terminal": true,
+      "wake_agent": true
+    },
+    {
+      "title": "Disengaged",
+      "crm_status_id": "REPLACE_WITH_ATTIO_STATUS_ID",
+      "stuck_after_days": 30,
+      "required_fields": [
+        "next_step_date"
+      ],
+      "required_values": {},
+      "terminal": false,
+      "wake_agent": false
+    },
+    {
+      "title": "Dissatisfied",
+      "crm_status_id": "REPLACE_WITH_ATTIO_STATUS_ID",
+      "stuck_after_days": 14,
+      "required_fields": [
+        "next_step_date"
+      ],
+      "required_values": {},
+      "terminal": false,
+      "wake_agent": false
+    },
+    {
+      "title": "Resolution",
+      "crm_status_id": "REPLACE_WITH_ATTIO_STATUS_ID",
+      "stuck_after_days": 30,
+      "required_fields": [
+        "next_step_date"
+      ],
+      "required_values": {},
+      "terminal": false,
+      "wake_agent": false
+    },
+    {
+      "title": "Former customer",
+      "crm_status_id": "REPLACE_WITH_ATTIO_STATUS_ID",
+      "stuck_after_days": null,
+      "required_fields": [
+        "loss_reason"
+      ],
+      "required_values": {},
+      "terminal": true,
+      "wake_agent": false
+    }
+  ],
+
+  // ---- Allowed stage moves with the KPI label logged for each (from the process flowchart).
+  "transitions": [
+    {
+      "from": "Target list",
+      "to": "Contacted",
+      "kpi": "List-to-contacted rate",
+      "type": "happy"
+    },
+    {
+      "from": "Contacted",
+      "to": "Discovery call",
+      "kpi": "Meeting-booked rate",
+      "type": "happy"
+    },
+    {
+      "from": "Discovery call",
+      "to": "Qualification",
+      "kpi": "Qualification rate",
+      "type": "happy"
+    },
+    {
+      "from": "Qualification",
+      "to": "Site visit",
+      "kpi": "Qualified to site visit",
+      "type": "happy"
+    },
+    {
+      "from": "Site visit",
+      "to": "Proposal sent",
+      "kpi": "Site visit pass rate",
+      "type": "happy"
+    },
+    {
+      "from": "Proposal sent",
+      "to": "Contract sent",
+      "kpi": "Proposal acceptance rate",
+      "type": "happy"
+    },
+    {
+      "from": "Contract sent",
+      "to": "Paid PoC",
+      "kpi": "Contract signature rate",
+      "type": "happy"
+    },
+    {
+      "from": "Paid PoC",
+      "to": "Paying customer",
+      "kpi": "PoC-to-license rate",
+      "type": "happy"
+    },
+    {
+      "from": "Contacted",
+      "to": "Nurture",
+      "kpi": "No reply (3 touches)",
+      "type": "loss"
+    },
+    {
+      "from": "Qualification",
+      "to": "Nurture",
+      "kpi": "Timing / not ready",
+      "type": "loss"
+    },
+    {
+      "from": "Qualification",
+      "to": "Disqualified",
+      "kpi": "Not ICP",
+      "type": "loss"
+    },
+    {
+      "from": "Site visit",
+      "to": "Disqualified",
+      "kpi": "Not feasible",
+      "type": "loss"
+    },
+    {
+      "from": "Site visit",
+      "to": "Nurture",
+      "kpi": "Needs unsupported platform",
+      "type": "loss"
+    },
+    {
+      "from": "Proposal sent",
+      "to": "Former prospect",
+      "kpi": "Proposal lost",
+      "type": "loss"
+    },
+    {
+      "from": "Contract sent",
+      "to": "Former prospect",
+      "kpi": "Contract not signed",
+      "type": "loss"
+    },
+    {
+      "from": "Paid PoC",
+      "to": "PoC retry",
+      "kpi": "PoC fail - retry",
+      "type": "loss"
+    },
+    {
+      "from": "PoC retry",
+      "to": "Paid PoC",
+      "kpi": "Retry",
+      "type": "recovery"
+    },
+    {
+      "from": "Paid PoC",
+      "to": "Former prospect",
+      "kpi": "PoC fail - close",
+      "type": "loss"
+    },
+    {
+      "from": "Disqualified",
+      "to": "Former prospect",
+      "kpi": "Closed lost",
+      "type": "loss"
+    },
+    {
+      "from": "Nurture",
+      "to": "Former prospect",
+      "kpi": "Stale nurture",
+      "type": "loss"
+    },
+    {
+      "from": "Nurture",
+      "to": "Contacted",
+      "kpi": "Reactivation rate",
+      "type": "recovery"
+    },
+    {
+      "from": "Paying customer",
+      "to": "Disengaged",
+      "kpi": "Disengagement",
+      "type": "churn"
+    },
+    {
+      "from": "Paying customer",
+      "to": "Dissatisfied",
+      "kpi": "Support issues",
+      "type": "churn"
+    },
+    {
+      "from": "Disengaged",
+      "to": "Paying customer",
+      "kpi": "Reactivation rate (customer)",
+      "type": "recovery"
+    },
+    {
+      "from": "Dissatisfied",
+      "to": "Resolution",
+      "kpi": "Support path",
+      "type": "recovery"
+    },
+    {
+      "from": "Resolution",
+      "to": "Paying customer",
+      "kpi": "Resolved",
+      "type": "recovery"
+    },
+    {
+      "from": "Disengaged",
+      "to": "Former customer",
+      "kpi": "Paid churn rate",
+      "type": "churn"
+    },
+    {
+      "from": "Dissatisfied",
+      "to": "Former customer",
+      "kpi": "Unresolved",
+      "type": "churn"
+    }
+  ],
+  // Moves that skip a stage but are legitimate (logged with kpi "Shortcut", not flagged).
+  "allowed_shortcuts": [
+    {
+      "from": "Target list",
+      "to": "Discovery call",
+      "why": "inbound or referral booked a call directly"
+    },
+    {
+      "from": "Nurture",
+      "to": "Discovery call",
+      "why": "nurtured lead booked a call directly"
+    }
+  ],
+
+  // ---- 02 Calendar booking -> Discovery
+  "booking": {
+    "calendar_id": "REPLACE_WITH_CALENDAR_ID (e.g. you@yourdomain.com)",
+    "internal_email_domains": [
+      "yourdomain.com"
+    ],
+    "title_regex": null,
+    "from_stages": [
+      "Target list",
+      "Contacted",
+      "Nurture"
+    ],
+    "to_stage": "Discovery call"
+  },
+
+  // ---- 03 Follow-ups. Touches are counted from real sent mail; drafts only, never auto-send.
+  "followup": {
+    "stage": "Contacted",
+    "max_touches": 3,
+    "business_days_between_touches": 5,
+    "nurture_stage": "Nurture",
+    "nurture_reason": "No reply (3 touches)",
+    "nurture_kpi": "No reply (3 touches)",
+    "auto_reply_regex": "out of office|automatic reply|auto-?reply|undeliverable|abwesenheit"
+  },
+
+  // ---- 04 Transcripts (Google Meet transcript / Gemini notes Docs in Drive).
+  "transcripts": {
+    "file_name_contains": [
+      "Transcript",
+      "Notes by Gemini"
+    ],
+    "lookback_hours": 6,
+    "max_chars": 120000
+  },
+
+  // ---- 05 Reconciliation. Apollo contacts search costs 0 credits (Apollo API docs).
+  "reconciliation": {
+    "check_apollo": true,
+    "max_lines_per_section": 15,
+    "events_without_outcome_ok": [
+      "meeting_booked",
+      "stage_changed",
+      "stage_changed_reconciled",
+      "reply_detected",
+      "followup_draft_created",
+      "reconciliation_run"
+    ]
+  },
+
+  // ---- Where alerts and digests go. Slack channel ID (C...), not the name.
+  "notifications": {"slack_channel_id": "REPLACE_WITH_SLACK_CHANNEL_ID"},
+
+  // ---- LLM: any OpenAI-compatible /chat/completions endpoint. The API key lives in the n8n credential
+  // ("Authorization: Bearer ..."). Examples: https://api.openai.com/v1, https://api.x.ai/v1, https://openrouter.ai/api/v1,
+  // or a self-hosted gateway. Pick per-task models; summarising long transcripts benefits most from a strong model.
+  "llm": {
+    "base_url": "REPLACE_WITH_PROVIDER_BASE_URL",
+    "models": {
+      "drafting": "REPLACE_WITH_MODEL",
+      "summarising": "REPLACE_WITH_STRONG_MODEL",
+      "scoring": "REPLACE_WITH_MODEL"
+    }
+  },
+
+  "prompts": {
+    "followup_system": "You draft one short follow-up email for a B2B founder-led sales sequence. Write in the sender's voice, plain text, under 80 words, same thread, no subject change. Use ONLY facts present in the provided templates and context: never invent product claims, numbers, customers, awards or prices. Keep the call-to-action and booking link exactly as in the template. If touch_number equals max_touches, write a polite last note that leaves the door open. Return JSON: {\"subject\": string, \"body\": string}.",
+    "call_summary_system": "You summarise a sales call transcript for a CRM note. Use only what was said; quote short evidence; write 'not discussed' instead of guessing. Return JSON: {\"summary\": string (<=120 words), \"pains\": [string], \"icp_signals\": [string], \"objections\": [string], \"next_steps\": [string with owner and date if stated], \"icp_checks\": {rule_key: true|false|null}, \"suggested_stage\": string|null}. suggested_stage must be one of the configured stage titles or null."
+  },
+
+  // ---- Approved email copy the LLM must stay within. {{placeholders}} are filled from CRM data.
+  "email_templates": {
+    "language": "en",
+    "sender_name": "REPLACE_WITH_SENDER_FIRST_NAME",
+    "booking_link": "https://example.com/book",
+    "follow_up_1": "Hi {{first_name}},\n\nFollowing up in case this got buried. Even a one-line answer would help: is <problem you solve> a real issue at {{company}}?\n\nIf it is, you can book 20 minutes here: https://example.com/book\n\n<Sender>",
+    "follow_up_2": null
+  },
+
+  // ---- ICP rules. Each rule maps to a checkbox field; the LLM only suggests, a human ticks it.
+  "icp": {
+    "rules": [
+      {
+        "key": "example_rule",
+        "field": "icp_checks_passed",
+        "description": "Describe one ICP rule; each rule maps to a checkbox attribute in the CRM"
+      }
+    ]
+  },
+
+  // ---- Optional agent (e.g. a Grok Bot routine webhook) woken for agentic steps. Empty = off.
+  "agent": {"webhook_url": ""},
+
+  // ---- Cron expressions, evaluated in "timezone".
+  "schedules": {"followup_cron": "0 9 * * 1-5", "transcript_cron": "15 */2 * * *", "reconciliation_cron": "0 2 * * *"},
+
+  // ---- Branding for the dashboard. Everything the page shows that is client-specific lives here.
+  // Replace the neutral blue palette below with your own. The dashboard has no other colour settings.
+  "branding": {
+    // Shown in the header when no logo is set, and in the browser tab.
+    "name": "Example Co",
+    "dashboard_title": "Customer lifecycle",
+    // Logo file, relative to the dashboard page. Put the file at clients/<id>/public/<path after assets/>
+    // (here: clients/example/public/logo.png). Use a transparent PNG/SVG that reads on header_bg. null = show the name as text.
+    "logo": null,
+    "logo_alt": "Example Co",
+    // CSS font-family stack. The dashboard loads no web fonts by itself (no third-party requests).
+    // To use a hosted font, set font_css_url to a stylesheet that defines it (null = none).
+    "font_family": "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+    "font_css_url": null,
+    "colors": {
+      // primary: buttons, selected rings, accents. primary_ink: darker shade used for links on white.
+      // ink: main text and tooltips. paper: cards and drawer. background: page. header_*: top bar. muted: secondary text.
+      // caption: the two small section captions drawn on the flowchart.
+      "primary": "#2563EB",
+      "primary_contrast": "#FFFFFF",
+      "primary_ink": "#1D4ED8",
+      "ink": "#0F172A",
+      "paper": "#FFFFFF",
+      "background": "#F1F5F9",
+      "header_bg": "#FFFFFF",
+      "header_fg": "#0F172A",
+      "muted": "#64748B",
+      "caption": "#0F766E"
+    },
+    // Fill / border / text for each node role used in the layout file (channel, lead, presale, progress, success, lost, former).
+    "roles": {
+      "channel":  {"bg": "#99F6E4", "border": "#5EEAD4", "fg": "#134E4A"},
+      "lead":     {"bg": "#E0E7FF", "border": "#C7D2FE", "fg": "#312E81"},
+      "presale":  {"bg": "#BFDBFE", "border": "#93C5FD", "fg": "#1E3A8A"},
+      "progress": {"bg": "#4F46E5", "border": "#4338CA", "fg": "#FFFFFF"},
+      "success":  {"bg": "#34D399", "border": "#10B981", "fg": "#064E3B"},
+      "lost":     {"bg": "#94A3B8", "border": "#64748B", "fg": "#FFFFFF"},
+      "former":   {"bg": "#475569", "border": "#334155", "fg": "#FFFFFF"}
+    },
+    // Arrow colours by edge type in the layout file. loss and churn arrows are drawn dotted.
+    "arrows": {
+      "happy": "#0F766E", "recovery": "#0F766E", "flow": "#0F766E", "loop": "#0F766E",
+      "loss": "#64748B", "churn": "#64748B"
+    }
+  },
+
+  // ---- KPI dashboard (static page + n8n workflow 07 data API). Layout and metrics come from here, not from code.
+  "dashboard": {
+    "currency": "USD",
+    // Label of the link to the CRM record in the deal list.
+    "crm_link_label": "Attio",
+    // Optional. Attio returns a web_url per record; if your workspace needs a different link, use a template with {id}
+    // (record id), e.g. "https://app.attio.com/<workspace-slug>/deals/{id}". Empty = use the CRM's web_url.
+    "crm_record_url_template": "",
+    "periods": [
+      {"id": "30d", "label": "30 days"},
+      {"id": "90d", "label": "90 days"},
+      {"id": "ytd", "label": "YTD"}
+    ],
+    "default_period": "90d",
+    // Workflow 07 caches its answer this long (seconds). 300 = 5 minutes.
+    "cache_seconds": 300,
+    // How many days of stage changes the API returns (must cover the longest period; YTD needs up to 366).
+    "history_days": 400,
+    // Dashboard key -> CRM attribute slug, for the deal attributes the flowchart counts (layout "attribute" metrics use the keys).
+    "deal_fields": {
+      "source_channel": "source_channel",
+      "deal_type": "deal_type",
+      "referral_status": "referral_status"
+    },
+    // Header numbers. pipeline_stages: open pipeline value/count (current). won_stages / lost_stages: a deal counts when it
+    // moves INTO one of them during the period. new_leads: "created" = deals created in the period.
+    "headline": {
+      "pipeline_stages": ["Contacted", "Discovery call", "Qualification", "Site visit", "Proposal sent", "Contract sent", "Paid PoC", "PoC retry"],
+      "won_stages": ["Paying customer"],
+      "lost_stages": ["Former prospect"],
+      "lead_stage": "Target list",
+      "new_leads": "created"
+    },
+    // The stage graph (boxes, arrows, which stage/transition each one counts). A JSON file next to this one; render embeds it.
+    // Every metric.stage / from_stage / to_stage must be a title in "stages" above (tools/validate.py checks this).
+    "layout_file": "dashboard-layout.json",
+    // Random path segment of the data webhook: https://<n8n>/webhook/ss/<client_id>/dashboard/<token>. Treat like a password.
+    // Generate with: openssl rand -hex 16. Caddy adds it for you, so browsers never see it.
+    "webhook_path_token": "REPLACE_WITH_RANDOM_HEX_TOKEN",
+    // Basic-auth logins for https://<domain>/<client_id>/ . Hashes only, never passwords. Generate a hash with:
+    //   docker run --rm caddy:2 caddy hash-password --plaintext 'your-password'
+    // Entries still containing REPLACE_ are skipped; with none left, render writes no dashboard.caddy and the dashboard is not served.
+    "auth": {
+      "users": [
+      {"user": "analyst", "password_hash": "REPLACE_WITH_BCRYPT_HASH"}
+      ]
+    }
+  },
+
+  // ---- n8n wiring. Fill IDs after importing 00 and 01 and creating credentials, then re-render.
+  // One set of credentials per client = isolation: a client's workflows can only use that client's accounts.
+  "n8n": {
+    "event_logger_workflow_id": "REPLACE_AFTER_IMPORTING_00",
+    "error_workflow_id": "REPLACE_AFTER_IMPORTING_01",
+    "credentials": {
+      "attio": {
+        "id": "REPLACE_AFTER_CREATING_IN_N8N",
+        "name": "example · Attio API"
+      },
+      "apollo": {
+        "id": "REPLACE_AFTER_CREATING_IN_N8N",
+        "name": "example · Apollo API"
+      },
+      "llm": {
+        "id": "REPLACE_AFTER_CREATING_IN_N8N",
+        "name": "example · LLM API"
+      },
+      "agent": {
+        "id": "REPLACE_AFTER_CREATING_IN_N8N",
+        "name": "example · Agent webhook"
+      },
+      "slack": {
+        "id": "REPLACE_AFTER_CREATING_IN_N8N",
+        "name": "example · Slack"
+      },
+      "gmail": {
+        "id": "REPLACE_AFTER_CREATING_IN_N8N",
+        "name": "example · Gmail"
+      },
+      "gcal": {
+        "id": "REPLACE_AFTER_CREATING_IN_N8N",
+        "name": "example · Google Calendar"
+      },
+      "gdrive": {
+        "id": "REPLACE_AFTER_CREATING_IN_N8N",
+        "name": "example · Google Drive"
+      },
+      "gdocs": {
+        "id": "REPLACE_AFTER_CREATING_IN_N8N",
+        "name": "example · Google Docs"
+      },
+      "pg": {
+        "id": "REPLACE_AFTER_CREATING_IN_N8N",
+        "name": "example · Postgres sales_ops"
+      }
+    }
+  }
+}
