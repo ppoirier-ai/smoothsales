@@ -89,6 +89,8 @@ The default look is the token set in `styles.css` (`:root`). A client can replac
 
 KineticArc is `dashboard/themes/kineticarc/`. The default surface is dark Concrete (`#1F1F1F`) with Mill White type. Set `"surface": "light"` for the Mill White surface. On a sample payload, `?surface=light` does the same switch. The official orange lockup and monogram ship in that folder and are used unmodified. A `branding.logo` string still replaces the lockup. `null` shows the name as text.
 
+On the dark flowchart, Site visit and Paying customer are solid Orange with Concrete type. The main path is Mill White with Concrete type. Channels, side paths, and loss or churn stay Concrete with a light outline, and loss or churn keeps a dashed border. The light surface keeps the Orange heroes, uses a Concrete rule on the main path, and outlines the rest in Steel or Furnace Red.
+
 ```jsonc
 "branding": {
   "theme": "kineticarc",

@@ -344,6 +344,20 @@
     if (roles[role] && roles[role].bg) return roles[role];
     return { bg: '#E7E5E4', fg: '#1C1917', border: '#D6D3D1' };
   }
+  function markStyle(name) {
+    const pack = surfacePack();
+    return (pack && pack.marks && pack.marks[name]) || null;
+  }
+  function styleForNode(n) {
+    const map = themeOwnsLook() && themePack && themePack.node_marks;
+    if (map) {
+      const stage = (n.metric && n.metric.stage) || '';
+      const key = (stage && map.by_stage && map.by_stage[stage]) || (map.by_id && map.by_id[n.id]);
+      const st = key && markStyle(key);
+      if (st) return { style: st, mark: key };
+    }
+    return { style: roleStyle(n.role), mark: '' };
+  }
   function arrowColor(type) {
     const a = ((state.payload.branding || {}).arrows) || {};
     if (!themeOwnsLook() && a[type]) return a[type];
@@ -574,10 +588,12 @@
   }
 
   function drawNode(n, parent) {
-    const st = roleStyle(n.role);
+    const picked = styleForNode(n);
+    const st = picked.style;
     const stats = nodeStats(n);
     const interactive = stats.kind !== 'none';
     const g = svgEl('g', { class: 'node' + (interactive ? '' : ' static'), 'data-id': n.id }, parent);
+    if (picked.mark) g.setAttribute('data-mark', picked.mark);
     if (interactive) { g.setAttribute('tabindex', '0'); g.setAttribute('role', 'button'); g.setAttribute('aria-label', nodeAria(n, stats)); }
     const nodeRx = ka() ? ((themePack.chart && themePack.chart.node_radius) || 2) : 12;
     const boxAttrs = { x: n.x, y: n.y, width: n.w, height: n.h, rx: nodeRx, class: 'box', fill: st.bg, stroke: st.border || st.bg, 'stroke-width': st.stroke || (ka() ? 1 : 1.2) };
@@ -639,7 +655,8 @@
     if (stats.kind === 'stage' && stats.stuck > 0) {
       const r = ka() ? 11 : 9.5; const bx = n.x + n.w - 1, by = n.y + 1;
       const bg = svgEl('g', { class: 'stuck-badge' }, g);
-      if (ka()) svgEl('circle', { cx: bx, cy: by, r, fill: '#C1272D', stroke: '#F2EFE9', 'stroke-width': 1.5 }, bg);
+      const onLightFill = ka() && /^#(F2EFE9|E85A1A)$/i.test(st.bg);
+      if (ka()) svgEl('circle', { cx: bx, cy: by, r, fill: '#C1272D', stroke: onLightFill ? '#1F1F1F' : '#F2EFE9', 'stroke-width': 1.5 }, bg);
       else svgEl('circle', { cx: bx, cy: by, r, fill: '#FFFFFF', stroke: '#B91C1C', 'stroke-width': 1.6 }, bg);
       const t = svgEl('text', { x: bx, y: by + 0.5, 'font-size': 11, 'font-weight': 750, fill: ka() ? '#F2EFE9' : '#B91C1C', 'text-anchor': 'middle', 'dominant-baseline': 'middle' }, bg);
       if (ka()) t.setAttribute('font-family', '"IBM Plex Mono", ui-monospace, monospace');
@@ -661,12 +678,14 @@
   }
 
   function drawLegend(L, parent) {
-    if (!L.legend || !L.legend.length) return;
+    const themed = themeOwnsLook() && themePack && themePack.chart && themePack.chart.legend;
+    const items = themed && themed.length ? themed : (L.legend || []);
+    if (!items.length) return;
     let [x, y] = L.legend_at || [40, L.canvas.height - 22];
     const ink = ka() ? 'var(--ka-ink)' : '#44403C';
     const lo = labelOpts();
-    for (const it of L.legend) {
-      const st = roleStyle(it.role);
+    for (const it of items) {
+      const st = (it.mark && markStyle(it.mark)) || roleStyle(it.role);
       svgEl('rect', { x, y: y - 11, width: 18, height: 13, rx: ka() ? 2 : 3, fill: st.bg, stroke: st.border || st.bg, 'stroke-width': st.stroke || 1, 'stroke-dasharray': st.dash || null }, parent);
       const t = svgEl('text', { x: x + 26, y, class: 'legend-text', 'font-size': 13, fill: ink, 'dominant-baseline': 'middle' }, parent);
       styleLabel(t, it.label);
