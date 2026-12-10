@@ -1,0 +1,33 @@
+/* Optional Mill White surface. Select with branding.surface = "light".
+   Annealed on Mill White is 1.82:1, so hairlines and secondary text use Steel (3.74:1).
+   The data plate rules use Concrete so they stay stamped and readable.
+   Signal Yellow sits on a Concrete chip, never on Mill White.
+   KPI figures stay Orange. At display size that pair clears the large-text
+   contrast bar. Small orange type is not used on Mill White. */
+
+html[data-theme="kineticarc"][data-surface="light"] {
+  color-scheme: light;
+  --ka-bg: #F2EFE9;
+  --ka-ink: #1F1F1F;
+  --ka-muted: #7A7A7A;
+  --ka-hair: #7A7A7A;
+  --ka-rule: #1F1F1F;
+  --bg: var(--ka-bg);
+  --paper: var(--ka-bg);
+  --ink: var(--ka-ink);
+  --muted: var(--ka-muted);
+  --line: var(--ka-hair);
+  --header-bg: var(--ka-bg);
+  --header-fg: var(--ka-ink);
+  --primary-contrast: var(--ka-bg);
+}
+
+html[data-theme="kineticarc"][data-surface="light"] .sample-badge {
+  background: #1F1F1F;
+  color: #F5B719;
+  border-color: #1F1F1F;
+}
+
+html[data-theme="kineticarc"][data-surface="light"] .kpis {
+  border-bottom-color: #E85A1A;
+}

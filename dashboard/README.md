@@ -83,7 +83,30 @@ not change with the period; conversions, entered/left and the header win rate / 
 
 ## Theming (per client)
 
-All client-specific look lives in `clients/<client_id>/client.jsonc` → `"branding"`, which is copied into the payload:
+The default look is the token set in `styles.css` (`:root`). A client can replace it in two ways.
+
+**Named theme.** Set `branding.theme` to a folder under `dashboard/themes/`. The page loads `themes/<id>/theme.css` and `themes/<id>/theme.json` from the shared dashboard files (the same mount production already serves). The pack supplies type, color, motion, corner radius, and chart colors. `branding.colors`, `roles`, `arrows`, and `font_family` are ignored while a theme is active, unless `branding.customize` is `true`.
+
+KineticArc is `dashboard/themes/kineticarc/`. The default surface is dark Concrete (`#1F1F1F`) with Mill White type. Set `"surface": "light"` for the Mill White surface. On a sample payload, `?surface=light` does the same switch. The official orange lockup and monogram ship in that folder and are used unmodified. A `branding.logo` string still replaces the lockup. `null` shows the name as text.
+
+```jsonc
+"branding": {
+  "theme": "kineticarc",
+  "name": "KineticArc",
+  "dashboard_title": "Pipeline counts.",
+  "kicker": "Sales",
+  "logo_alt": "KineticArc"
+}
+```
+
+Preview when `clients/kineticarc/` is not present (the committed file holds no secrets):
+
+```bash
+python3 tools/dashboard_preview.py kineticarc --out dashboard-preview --serve 8800
+# open http://127.0.0.1:8800/kineticarc/
+```
+
+**Inline branding.** With no `theme`, the payload's `branding` block is the whole look:
 
 ```jsonc
 "branding": {
@@ -91,7 +114,7 @@ All client-specific look lives in `clients/<client_id>/client.jsonc` → `"brand
   "dashboard_title": "Customer lifecycle",
   "logo": "assets/logo.png",          // file in clients/<id>/public/; null = show the name as text
   "logo_alt": "Example Co",
-  "font_family": "Inter, ui-sans-serif, system-ui, sans-serif",
+  "font_family": "ui-sans-serif, system-ui, sans-serif",
   "font_css_url": null,               // optional hosted font stylesheet
   "colors": {                         // page chrome
     "primary": "#2563EB", "primary_contrast": "#FFFFFF", "primary_ink": "#1D4ED8",

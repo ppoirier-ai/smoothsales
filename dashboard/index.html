@@ -13,10 +13,13 @@
   <a class="skip" href="#chart">Skip to flowchart</a>
   <header class="top" id="top">
     <div class="brand">
-      <img class="logo" id="logo" alt="" hidden>
+      <div class="logo-wrap" id="logo-wrap">
+        <img class="logo" id="logo" alt="" hidden>
+      </div>
+      <p class="brand-kicker" id="brand-kicker" hidden></p>
       <span class="brand-name" id="brand-name"></span>
       <span class="brand-sep" aria-hidden="true"></span>
-      <span class="brand-title" id="brand-title">Sales lifecycle</span>
+      <h1 class="brand-title" id="brand-title">Sales lifecycle</h1>
     </div>
 
     <div class="top-right">
@@ -30,6 +33,11 @@
       <dl class="kpis" id="kpis" aria-label="Headline KPIs"></dl>
     </div>
   </header>
+
+  <section class="spec-plate" id="spec-plate" hidden aria-label="Data plate">
+    <img class="spec-mark" id="spec-mark" alt="" hidden>
+    <dl id="spec-facts"></dl>
+  </section>
 
   <main class="main">
     <div class="chart-scroll" id="chart-scroll" tabindex="0" aria-label="Sales process flowchart. Scroll horizontally on small screens.">

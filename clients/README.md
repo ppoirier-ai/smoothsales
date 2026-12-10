@@ -16,3 +16,5 @@ Add a client:
 3. Follow "Add a client" in `deploy/DEPLOY.md` (database role, credentials, import, IDs, re-render, activate).
 
 Secrets never go in these files. API keys and OAuth tokens live only in n8n's encrypted credential store; `client.jsonc` names the credentials.
+
+Dashboard themes that must stay in git (the KineticArc pack, including its logo files) live under `dashboard/themes/`, not in a client folder. A client selects one with `branding.theme`. See `dashboard/README.md`.

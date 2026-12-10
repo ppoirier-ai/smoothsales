@@ -1,0 +1,63 @@
+{
+  "id": "kineticarc",
+  "name": "KineticArc",
+  "default_surface": "dark",
+  "fonts": {
+    "css": "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@700&display=swap",
+    "display": "\"Space Grotesk\", sans-serif",
+    "body": "\"IBM Plex Sans\", sans-serif",
+    "mono": "\"IBM Plex Mono\", ui-monospace, monospace"
+  },
+  "logo": {
+    "lockup": "themes/kineticarc/ka-lockup.png",
+    "monogram": "themes/kineticarc/ka-monogram.png",
+    "min_width_px": 120
+  },
+  "chart": {
+    "node_radius": 2,
+    "path_radius": 2,
+    "shadow": false,
+    "label_uppercase": true,
+    "label_tracking_em": 0.1
+  },
+  "surfaces": {
+    "dark": {
+      "roles": {
+        "channel": {"bg": "#1F1F1F", "border": "#B8B3AA", "fg": "#F2EFE9", "stroke": 1},
+        "lead": {"bg": "#1F1F1F", "border": "#F2EFE9", "fg": "#F2EFE9", "stroke": 1.5},
+        "presale": {"bg": "#1F1F1F", "border": "#F2EFE9", "fg": "#F2EFE9", "stroke": 1.5},
+        "progress": {"bg": "#1F1F1F", "border": "#F2EFE9", "fg": "#F2EFE9", "stroke": 2.5},
+        "success": {"bg": "#F2EFE9", "border": "#F2EFE9", "fg": "#1F1F1F", "stroke": 1.5},
+        "lost": {"bg": "#1F1F1F", "border": "#F2EFE9", "fg": "#F2EFE9", "stroke": 1.5, "dash": "5 3"},
+        "former": {"bg": "#1F1F1F", "border": "#B8B3AA", "fg": "#B8B3AA", "stroke": 1, "dash": "5 3"}
+      },
+      "arrows": {
+        "happy": "#F2EFE9",
+        "recovery": "#F2EFE9",
+        "flow": "#B8B3AA",
+        "loop": "#B8B3AA",
+        "loss": "#F2EFE9",
+        "churn": "#F2EFE9"
+      }
+    },
+    "light": {
+      "roles": {
+        "channel": {"bg": "#F2EFE9", "border": "#7A7A7A", "fg": "#1F1F1F", "stroke": 1},
+        "lead": {"bg": "#F2EFE9", "border": "#1F1F1F", "fg": "#1F1F1F", "stroke": 1.5},
+        "presale": {"bg": "#F2EFE9", "border": "#1F1F1F", "fg": "#1F1F1F", "stroke": 1.5},
+        "progress": {"bg": "#F2EFE9", "border": "#1F1F1F", "fg": "#1F1F1F", "stroke": 2.5},
+        "success": {"bg": "#1F1F1F", "border": "#1F1F1F", "fg": "#F2EFE9", "stroke": 1.5},
+        "lost": {"bg": "#F2EFE9", "border": "#C1272D", "fg": "#1F1F1F", "stroke": 1.5, "dash": "5 3"},
+        "former": {"bg": "#F2EFE9", "border": "#7A7A7A", "fg": "#7A7A7A", "stroke": 1, "dash": "5 3"}
+      },
+      "arrows": {
+        "happy": "#1F1F1F",
+        "recovery": "#1F1F1F",
+        "flow": "#7A7A7A",
+        "loop": "#7A7A7A",
+        "loss": "#C1272D",
+        "churn": "#C1272D"
+      }
+    }
+  }
+}

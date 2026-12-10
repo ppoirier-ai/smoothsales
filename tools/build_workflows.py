@@ -805,8 +805,21 @@ handle /{cid}/* {{
 }}
 """
 
-CSP = ("\t\tContent-Security-Policy \"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
-       "script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\"")
+def csp_header(cfg):
+    """Allow the dashboard's own files plus Google Fonts. Named themes load Space Grotesk and IBM Plex from there.
+    A client font_css_url on another https origin is added to style-src. CSP stays on."""
+    style = ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"]
+    font = ["'self'", "https://fonts.gstatic.com"]
+    url = str(((cfg.get("branding") or {}).get("font_css_url")) or "")
+    if url.startswith("https://"):
+        origin = "https://" + url.split("/")[2]
+        if origin not in style:
+            style.append(origin)
+        if origin not in font and origin != "https://fonts.googleapis.com":
+            font.append(origin)
+    return ("\t\tContent-Security-Policy \"default-src 'self'; img-src 'self' data:; style-src %s; "
+            "font-src %s; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; "
+            "frame-ancestors 'none'\"" % (" ".join(style), " ".join(font)))
 
 def dashboard_snippets(client, cfg, cdir):
     """Embeds the layout file into client.json's dashboard block and writes the Caddy snippet. Returns the token."""
@@ -827,8 +840,7 @@ def dashboard_snippets(client, cfg, cdir):
         for u in users:
             if not re.fullmatch(r"[A-Za-z0-9._-]+", u["user"]) or not re.fullmatch(r"\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}", u["password_hash"]):
                 raise SystemExit("dashboard.auth: %r needs a bcrypt hash (caddy hash-password); never a plain password" % u["user"])
-        has_font = bool((cfg.get("branding") or {}).get("font_css_url"))
-        text = CADDY_TPL.format(cid=client, token=tok, csp="" if has_font else CSP,
+        text = CADDY_TPL.format(cid=client, token=tok, csp=csp_header(cfg),
             users="\n".join("\t\t%s %s" % (u["user"], u["password_hash"]) for u in users))
         snippet.write_text(text)
         dd = ROOT / "deploy" / "dashboards"; dd.mkdir(parents=True, exist_ok=True)

@@ -8,6 +8,8 @@ page works at http://127.0.0.1:<PORT>/<client_id>/ exactly like the production p
 follow the client's own stages and transitions (client.jsonc), and every payload is marked "sample": true so the page
 shows a "Sample data" badge. Use --payload to preview a real API response saved from workflow 07 instead.
 The generated folder is gitignored.
+If clients/<id>/ is missing and dashboard/themes/<id>/preview/client.jsonc exists, that committed
+preview config is used (no secrets). KineticArc: python3 tools/dashboard_preview.py kineticarc
 """
 import argparse, datetime as dt, functools, http.server, json, pathlib, random, shutil, sys
 
@@ -30,10 +32,65 @@ def iso(d):
     return d.astimezone(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+def strip_emdash(obj):
+    if isinstance(obj, str):
+        return obj.replace(" \u2014 ", ", ").replace("\u2014", ", ").replace(" \u2013 ", " to ").replace("\u2013", " to ")
+    if isinstance(obj, list):
+        return [strip_emdash(x) for x in obj]
+    if isinstance(obj, dict):
+        return {k: strip_emdash(v) for k, v in obj.items()}
+    return obj
+
+
 def load_cfg(client):
-    cfg = bw.strip_jsonc((ROOT / "clients" / client / "client.jsonc").read_text())
+    """Load clients/<id>/client.jsonc, or a committed theme preview when that folder is absent."""
+    live = ROOT / "clients" / client / "client.jsonc"
+    from_preview = False
+    if live.exists():
+        raw = bw.strip_jsonc(live.read_text())
+        base = live.parent
+    else:
+        pack = ROOT / "dashboard" / "themes" / client / "preview" / "client.jsonc"
+        if not pack.exists():
+            raise SystemExit("no client config at %s and no theme preview at %s" % (live, pack))
+        raw = bw.strip_jsonc(pack.read_text())
+        base = pack.parent
+        from_preview = True
+    cfg = raw
+    if raw.get("extends"):
+        parent = raw["extends"]
+        if parent != "example":
+            raise SystemExit("preview configs may only extend 'example' (got %r)" % parent)
+        cfg = bw.strip_jsonc((ROOT / "clients" / "example" / "client.jsonc").read_text())
+        for k, v in raw.items():
+            if k == "extends":
+                continue
+            if k == "branding" and isinstance(v, dict):
+                b = dict(cfg.get("branding") or {})
+                b.update(v)
+                if v.get("theme") and v.get("theme") != "default":
+                    for drop in ("colors", "roles", "arrows", "font_family", "font_css_url", "logo"):
+                        if drop not in v:
+                            b.pop(drop, None)
+                cfg["branding"] = b
+            elif isinstance(v, dict) and isinstance(cfg.get(k), dict):
+                merged = dict(cfg[k])
+                merged.update(v)
+                cfg[k] = merged
+            else:
+                cfg[k] = v
     D = cfg["dashboard"]
-    D["layout"] = json.loads((ROOT / "clients" / client / D["layout_file"]).read_text())
+    layout_name = D.get("layout_file", "dashboard-layout.json")
+    layout_path = base / layout_name
+    if not layout_path.exists():
+        layout_path = ROOT / "clients" / "example" / layout_name
+    if not layout_path.exists():
+        raise SystemExit("dashboard layout not found: %s" % layout_name)
+    layout = json.loads(layout_path.read_text())
+    if (cfg.get("branding") or {}).get("theme") == "kineticarc":
+        layout = strip_emdash(layout)
+    D["layout"] = layout
+    cfg["_theme_preview"] = from_preview
     return cfg
 
 
@@ -127,6 +184,8 @@ def sample(cfg, now, seed=7, n=160):
 def payload(cfg, now):
     D = cfg["dashboard"]
     sf = ROOT / "clients" / cfg["client_id"] / D.get("sample_file", "dashboard-sample.json")
+    if not sf.exists() and cfg.get("_theme_preview"):
+        sf = ROOT / "clients" / "example" / D.get("sample_file", "dashboard-sample.json")
     if sf.exists():   # curated sample (hand-shaped funnel); otherwise generate one from the configured transitions
         s = json.loads(sf.read_text()); deals, changes = s["deals"], s["stage_changes"]
     else:
@@ -150,6 +209,9 @@ def build(client, out, payload_file=None, now=None):
     site.mkdir(parents=True)
     for f in ("index.html", "app.js", "styles.css"):
         shutil.copy(ROOT / "dashboard" / f, site / f)
+    themes = ROOT / "dashboard" / "themes"
+    if themes.is_dir():
+        shutil.copytree(themes, site / "themes", ignore=shutil.ignore_patterns("preview"))
     pub = ROOT / "clients" / client / "public"
     if pub.is_dir():
         shutil.copytree(pub, site / "assets")

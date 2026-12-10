@@ -52,20 +52,20 @@
   }
 
   function money(v, cur, compact) {
-    if (v === null || v === undefined || isNaN(v)) return '—';
+    if (v === null || v === undefined || isNaN(v)) return blank();
     try {
       return new Intl.NumberFormat(undefined, { style: 'currency', currency: cur || 'USD', maximumFractionDigits: compact && Math.abs(v) >= 1e6 ? 1 : 0, notation: compact ? 'compact' : 'standard' }).format(v);
     } catch (e) { return Math.round(v).toLocaleString(); }
   }
-  function pct(x) { return x === null || x === undefined || isNaN(x) ? '—' : Math.round(x * 100) + '%'; }
-  function num(x, d = 0) { return x === null || x === undefined || isNaN(x) ? '—' : Number(x).toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d }); }
-  function fmtDate(s, tz) {
-    const t = parseT(s); if (isNaN(t)) return '—';
-    return new Intl.DateTimeFormat(undefined, { timeZone: tz, day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(t));
+  function pct(x) { return x === null || x === undefined || isNaN(x) ? blank() : Math.round(x * 100) + '%'; }
+  function num(x, d = 0) { return x === null || x === undefined || isNaN(x) ? blank() : Number(x).toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d }); }
+  function fmtDate(s, zone) {
+    const t = parseT(s); if (isNaN(t)) return blank();
+    return new Intl.DateTimeFormat(undefined, { timeZone: zone, day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(t));
   }
-  function fmtDateTime(s, tz) {
-    const t = parseT(s); if (isNaN(t)) return '—';
-    return new Intl.DateTimeFormat(undefined, { timeZone: tz, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(t));
+  function fmtDateTime(s, zone) {
+    const t = parseT(s); if (isNaN(t)) return blank();
+    return new Intl.DateTimeFormat(undefined, { timeZone: zone, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(t));
   }
 
   // ---------------------------------------------------------------- data loading
@@ -194,28 +194,161 @@
   }
 
   // ---------------------------------------------------------------- theme
-  function applyTheme() {
+  let themePack = null;
+  function ka() { return document.documentElement.dataset.theme === 'kineticarc'; }
+  function blank() { return ka() ? 'n/a' : '\u2014'; }
+  function activeSurface() {
+    const s = String(((state.payload || {}).branding || {}).surface || 'dark').toLowerCase();
+    return s === 'light' ? 'light' : 'dark';
+  }
+  function labelOpts() {
+    if (!ka() || !themePack || !themePack.chart) return {};
+    const ch = themePack.chart;
+    return {
+      upper: !!ch.label_uppercase,
+      trackingEm: ch.label_tracking_em || 0,
+      family: (themePack.fonts && themePack.fonts.mono) || '"IBM Plex Mono", ui-monospace, monospace',
+    };
+  }
+  function rateOpts() {
+    if (!ka() || !themePack) return {};
+    return { family: (themePack.fonts && themePack.fonts.display) || '"Space Grotesk", sans-serif', trackingEm: -0.03 };
+  }
+  function styleLabel(el, text) {
+    const o = labelOpts();
+    const s = o.upper ? String(text).toUpperCase() : String(text);
+    el.textContent = s;
+    if (o.family) el.setAttribute('font-family', o.family);
+    if (o.trackingEm) el.setAttribute('letter-spacing', o.trackingEm + 'em');
+    if (ka()) el.setAttribute('font-weight', '500');
+  }
+  function styleMark(el) {
+    if (!ka()) return;
+    el.setAttribute('font-family', (themePack.fonts && themePack.fonts.display) || '"Space Grotesk", sans-serif');
+    el.setAttribute('font-weight', '700');
+    el.setAttribute('letter-spacing', '-0.03em');
+  }
+  function loadStylesheet(href) {
+    return new Promise((resolve, reject) => {
+      const l = document.createElement('link');
+      l.rel = 'stylesheet';
+      l.href = href;
+      l.onload = () => resolve();
+      l.onerror = () => reject(new Error('Could not load ' + href));
+      document.head.appendChild(l);
+    });
+  }
+  function stripLayoutDashes(obj) {
+    if (typeof obj === 'string') return obj.replace(/\s*\u2014\s*/g, ', ').replace(/\s*\u2013\s*/g, ' to ');
+    if (Array.isArray(obj)) return obj.map(stripLayoutDashes);
+    if (obj && typeof obj === 'object') {
+      const out = {};
+      for (const k of Object.keys(obj)) out[k] = stripLayoutDashes(obj[k]);
+      return out;
+    }
+    return obj;
+  }
+  async function applyTheme() {
     const b = state.payload.branding || {};
-    const c = b.colors || {};
-    const r = document.documentElement.style;
-    const map = { primary: '--primary', ink: '--ink', paper: '--paper', background: '--bg', header_bg: '--header-bg', header_fg: '--header-fg', muted: '--muted', primary_contrast: '--primary-contrast', primary_ink: '--primary-ink', caption: '--caption' };
-    for (const [k, v] of Object.entries(map)) if (c[k]) r.setProperty(v, c[k]);
-    if (b.font_family) r.setProperty('--font', b.font_family);
-    if (b.font_css_url) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = b.font_css_url; document.head.appendChild(l); }
+    if (state.payload.sample) {
+      const qs = new URLSearchParams(location.search).get('surface');
+      if (qs === 'light' || qs === 'dark') b.surface = qs;
+    }
+    const theme = b.theme || 'default';
+    const root = document.documentElement;
+    if (theme === 'kineticarc') {
+      root.dataset.theme = 'kineticarc';
+      root.dataset.surface = activeSurface();
+      const scheme = document.querySelector('meta[name="color-scheme"]');
+      if (scheme) scheme.content = root.dataset.surface === 'light' ? 'light' : 'dark';
+      await loadStylesheet('themes/kineticarc/theme.css');
+      if (root.dataset.surface === 'light') await loadStylesheet('themes/kineticarc/theme-light.css');
+      themePack = await fetchJSON('themes/kineticarc/theme.json');
+      const fonts = themePack.fonts && themePack.fonts.css;
+      if (fonts) {
+        try {
+          await loadStylesheet(fonts);
+          if (document.fonts) {
+            await document.fonts.ready;
+            await Promise.all([
+              document.fonts.load('700 56px "Space Grotesk"'),
+              document.fonts.load('400 17px "IBM Plex Sans"'),
+              document.fonts.load('500 13px "IBM Plex Mono"'),
+            ]);
+          }
+        } catch (e) { /* the page still renders with the generic fallback stack */ }
+      }
+      if (state.payload.dashboard && state.payload.dashboard.layout) {
+        state.payload.dashboard.layout = stripLayoutDashes(state.payload.dashboard.layout);
+      }
+    }
+    const custom = b.customize === true;
+    if (!ka() || custom) {
+      const c = b.colors || {};
+      const r = root.style;
+      const map = { primary: '--primary', ink: '--ink', paper: '--paper', background: '--bg', header_bg: '--header-bg', header_fg: '--header-fg', muted: '--muted', primary_contrast: '--primary-contrast', primary_ink: '--primary-ink', caption: '--caption' };
+      for (const [k, v] of Object.entries(map)) if (c[k]) r.setProperty(v, c[k]);
+      if (b.font_family) r.setProperty('--font', b.font_family);
+      if (b.font_css_url) await loadStylesheet(b.font_css_url);
+    }
     const name = b.name || (state.payload.client && state.payload.client.display_name) || '';
-    document.title = (b.dashboard_title || 'Sales lifecycle') + (name ? ' · ' + name : '');
+    const title = b.dashboard_title || (ka() ? 'Pipeline counts.' : 'Sales lifecycle');
+    document.title = title + (name ? ' · ' + name : '');
     const logo = $('logo');
-    if (b.logo) { logo.src = b.logo; logo.alt = b.logo_alt || name; logo.hidden = false; $('brand-name').hidden = true; }
-    else { $('brand-name').textContent = name; }
-    $('brand-title').textContent = b.dashboard_title || 'Sales lifecycle';
+    const packLogo = themePack && themePack.logo;
+    let logoSrc = '';
+    if (typeof b.logo === 'string' && b.logo) logoSrc = b.logo;
+    else if (b.logo === undefined && packLogo) logoSrc = packLogo.lockup;
+    if (logoSrc) {
+      logo.src = logoSrc;
+      logo.alt = b.logo_alt || name || 'KineticArc';
+      logo.hidden = false;
+      $('logo-wrap').hidden = false;
+      $('brand-name').hidden = true;
+    } else {
+      $('brand-name').hidden = false;
+      $('brand-name').textContent = name;
+      $('logo-wrap').hidden = true;
+    }
+    const kicker = $('brand-kicker');
+    if (ka()) {
+      kicker.hidden = false;
+      kicker.textContent = b.kicker || 'Sales';
+    } else {
+      kicker.hidden = true;
+    }
+    $('brand-title').textContent = title;
     $('sample-badge').hidden = !state.payload.sample;
+    const mark = $('spec-mark');
+    if (ka() && packLogo && packLogo.monogram) {
+      mark.src = packLogo.monogram;
+      mark.alt = '';
+      mark.hidden = false;
+    } else {
+      mark.hidden = true;
+    }
+  }
+  function surfacePack() {
+    if (!themePack || !themePack.surfaces) return null;
+    return themePack.surfaces[activeSurface()] || themePack.surfaces.dark || null;
+  }
+  function themeOwnsLook() {
+    const b = (state.payload && state.payload.branding) || {};
+    return ka() && b.customize !== true;
   }
   function roleStyle(role) {
     const roles = ((state.payload.branding || {}).roles) || {};
-    return roles[role] || { bg: '#E7E5E4', fg: '#1C1917', border: '#D6D3D1' };
+    if (!themeOwnsLook() && roles[role] && roles[role].bg) return roles[role];
+    const pack = surfacePack();
+    if (pack && pack.roles && pack.roles[role]) return pack.roles[role];
+    if (roles[role] && roles[role].bg) return roles[role];
+    return { bg: '#E7E5E4', fg: '#1C1917', border: '#D6D3D1' };
   }
   function arrowColor(type) {
     const a = ((state.payload.branding || {}).arrows) || {};
+    if (!themeOwnsLook() && a[type]) return a[type];
+    const pack = surfacePack();
+    if (pack && pack.arrows && (pack.arrows[type] || pack.arrows.happy)) return pack.arrows[type] || pack.arrows.happy;
     return a[type] || a.happy || '#3D7A45';
   }
 
@@ -245,7 +378,11 @@
   }
   function renderKpis() {
     const h = headline(); const cur = cfg().currency || 'USD'; const pl = periodLabel().toLowerCase();
-    const items = [
+    const items = ka() ? [
+      ['Pipeline value', money(h.pipeline_value, cur, true), 'Open pipeline value now. ' + h.pipeline_deals + ' deals.'],
+      ['Win rate', pct(h.win_rate), h.wins + ' won and ' + h.losses + ' lost in this period.'],
+      ['New leads', num(h.new_leads), 'Deals created in this period.'],
+    ] : [
       ['Pipeline value', money(h.pipeline_value, cur, true), 'Open pipeline now · ' + h.pipeline_deals + ' deals'],
       ['Win rate', pct(h.win_rate), h.wins + ' won · ' + h.losses + ' lost · ' + pl],
       ['New leads', num(h.new_leads), 'Deals created · ' + pl],
@@ -256,10 +393,15 @@
   // ---------------------------------------------------------------- chart
   function layout() { return cfg().layout || { canvas: { width: 1560, height: 944 }, nodes: [], edges: [] }; }
 
-  function textWidth(str, size, weight) {
+  function textWidth(str, size, weight, extra) {
+    const o = extra || {};
+    const s = o.upper ? String(str).toUpperCase() : String(str);
+    const family = o.family || getComputedStyle(document.body).fontFamily;
     const c = textWidth._c || (textWidth._c = document.createElement('canvas').getContext('2d'));
-    c.font = `${weight || 500} ${size}px ${getComputedStyle(document.body).fontFamily}`;
-    return c.measureText(str).width;
+    c.font = `${weight || 500} ${size}px ${family}`;
+    let w = c.measureText(s).width;
+    if (o.trackingEm) w += Math.max(0, s.length - 1) * o.trackingEm * size;
+    return w;
   }
 
   function roundedPath(points, r) {
@@ -290,8 +432,10 @@
       const m = svgEl('marker', { id: 'arrow-' + t, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, defs);
       svgEl('path', { d: 'M0,0.6 L10,5 L0,9.4 z', fill: arrowColor(t) }, m);
     }
-    const sh = svgEl('filter', { id: 'soft-shadow', x: '-10%', y: '-10%', width: '120%', height: '140%' }, defs);
-    svgEl('feDropShadow', { dx: 0, dy: 2, stdDeviation: 3, 'flood-color': '#000', 'flood-opacity': 0.10 }, sh);
+    if (!ka()) {
+      const sh = svgEl('filter', { id: 'soft-shadow', x: '-10%', y: '-10%', width: '120%', height: '140%' }, defs);
+      svgEl('feDropShadow', { dx: 0, dy: 2, stdDeviation: 3, 'flood-color': '#000', 'flood-opacity': 0.10 }, sh);
+    }
 
     const gEdges = svgEl('g', { class: 'edges' }, svg);
     const gNodes = svgEl('g', { class: 'nodes' }, svg);
@@ -302,7 +446,7 @@
     for (const n of L.nodes || []) drawNode(n, gNodes);
     for (const a of L.annotations || []) {
       const t = svgEl('text', { x: a.x, y: a.y, class: 'caption', 'text-anchor': a.align === 'middle' ? 'middle' : a.align === 'end' ? 'end' : 'start' }, gAnn);
-      t.textContent = a.text;
+      styleLabel(t, a.text);
     }
     drawLegend(L, gAnn);
     fitChart();
@@ -311,7 +455,8 @@
   function drawEdge(e, gEdges, gLabels) {
     const color = arrowColor(e.type);
     const dotted = e.type === 'loss' || e.type === 'churn';
-    const d = roundedPath(e.points, 10);
+    const bend = (themePack && themePack.chart && themePack.chart.path_radius) || 10;
+    const d = roundedPath(e.points, ka() ? bend : 10);
     const stats = edgeStats(e);
     const interactive = !e.decorative && stats !== null;
     const g = svgEl('g', { class: 'edge' + (interactive ? '' : ' static'), 'data-id': e.id }, gEdges);
@@ -356,32 +501,35 @@
     const rateTxt = hasRate ? pct(stats.rate) : null;
     const lines = labelLines(e.label);
     const nameSize = 12.5, rateSize = 14.5, lh = 15;
-    const nameW = Math.max(...lines.map((l) => textWidth(l, nameSize, 500)));
-    const rateW = hasRate ? textWidth(rateTxt, rateSize, 750) : 0;
+    const lo = labelOpts();
+    const ro = rateOpts();
+    const nameW = Math.max(...lines.map((l) => textWidth(l, nameSize, 500, lo)));
+    const rateW = hasRate ? textWidth(rateTxt, rateSize, 750, ro) : 0;
     const box = e.label_box || (e.label_at ? [e.label_at[0], e.label_at[1], e.label_at[0] + nameW, e.label_at[1] + lh] : [0, 0, nameW, lh]);
     const anchor = e.label_anchor || 'start';
     const g = svgEl('g', { class: 'pill' + (hasRate ? '' : ' label-only'), 'data-edge': e.id }, parent);
     const color = arrowColor(e.type);
     if (e.label_layout === 'chip' && (hasRate || e.chip_name)) {
       // Compact pill: the rate, then the KPI name in smaller type when there is room for it.
-      const noRate = !hasRate || rateTxt === '—';
+      const noRate = !hasRate || rateTxt === blank();
       const nameTxt = labelLines(e.label).join(' ');
       const showName = !!e.chip_name || noRate;   // no data in the period: show the KPI name instead of a bare dash
-      const nmSize = 11.5, nmW = showName ? textWidth(nameTxt, nmSize, 500) : 0;
+      const nmSize = 11.5, nmW = showName ? textWidth(nameTxt, nmSize, 500, lo) : 0;
       const gap = showName && !noRate ? 5 : 0;
       const rW = noRate ? 0 : rateW;
-      const cw = 14 + rW + gap + nmW, chH = 22;
+      const cw = 14 + rW + gap + nmW, chH = ka() ? 24 : 22;
       const [ccx, ccy] = e.chip_at || [box[0], box[1]];
       g.setAttribute('transform', `translate(${ccx - cw / 2},${ccy - chH / 2})`);
-      svgEl('rect', { x: 0, y: 0, width: cw, height: chH, rx: 11 }, g);
+      svgEl('rect', { x: 0, y: 0, width: cw, height: chH, rx: ka() ? chH / 2 : 11 }, g);
       let tx = 7;
       if (!noRate) {
         const r = svgEl('text', { x: tx, y: chH / 2 + 0.5, class: 'rate', 'font-size': 13, 'dominant-baseline': 'middle', fill: color }, g);
+        styleMark(r);
         r.textContent = rateTxt; tx += rW + gap;
       }
       if (showName) {
         const t = svgEl('text', { x: tx, y: chH / 2 + 0.5, class: 'kpi-name', 'font-size': nmSize, 'dominant-baseline': 'middle' }, g);
-        t.textContent = nameTxt;
+        styleLabel(t, nameTxt);
       }
       return g;
     }
@@ -393,10 +541,11 @@
       const cx = anchor === 'end' ? box[2] : anchor === 'middle' ? (box[0] + box[2]) / 2 : box[0];
       const ta = anchor === 'end' ? 'end' : anchor === 'middle' ? 'middle' : 'start';
       const r = svgEl('text', Object.assign({ x: cx, y: box[1] - 4, class: 'rate', 'font-size': rateSize, 'text-anchor': ta, fill: color }, halo), g);
+      styleMark(r);
       r.textContent = rateTxt;
       lines.forEach((ln) => {
         const t = svgEl('text', Object.assign({ x: cx, y: ty + lh * 0.78, class: 'kpi-name', 'font-size': nameSize, 'text-anchor': ta }, halo), g);
-        t.textContent = ln; ty += lh;
+        styleLabel(t, ln); ty += lh;
       });
       return g;
     }
@@ -409,16 +558,17 @@
     y = (box[1] + box[3]) / 2 - h / 2;
     if (e.label_shift) { x += e.label_shift[0] || 0; y += e.label_shift[1] || 0; }
     g.setAttribute('transform', `translate(${x},${y})`);
-    svgEl('rect', { x: 0, y: 0, width: w, height: h, rx: 7 }, g);
+    svgEl('rect', { x: 0, y: 0, width: w, height: h, rx: ka() ? 2 : 7 }, g);
     let tx = padX;
     if (hasRate) {
       const r = svgEl('text', { x: tx, y: h / 2 + 0.5, class: 'rate', 'font-size': rateSize, 'dominant-baseline': 'middle', fill: color }, g);
+      styleMark(r);
       r.textContent = rateTxt; tx += rateW + gap;
     }
     const blockH = lines.length * lh;
     lines.forEach((ln, i) => {
       const t = svgEl('text', { x: tx, y: h / 2 - blockH / 2 + lh * i + lh * 0.76, class: 'kpi-name', 'font-size': nameSize }, g);
-      t.textContent = ln;
+      styleLabel(t, ln);
     });
     return g;
   }
@@ -429,26 +579,36 @@
     const interactive = stats.kind !== 'none';
     const g = svgEl('g', { class: 'node' + (interactive ? '' : ' static'), 'data-id': n.id }, parent);
     if (interactive) { g.setAttribute('tabindex', '0'); g.setAttribute('role', 'button'); g.setAttribute('aria-label', nodeAria(n, stats)); }
-    svgEl('rect', { x: n.x, y: n.y, width: n.w, height: n.h, rx: 12, class: 'box', fill: st.bg, stroke: st.border || st.bg, 'stroke-width': 1.2, filter: 'url(#soft-shadow)' }, g);
-    svgEl('rect', { x: n.x - 4, y: n.y - 4, width: n.w + 8, height: n.h + 8, rx: 15, class: 'sel-ring' }, g);
-    svgEl('rect', { x: n.x - 4, y: n.y - 4, width: n.w + 8, height: n.h + 8, rx: 15, class: 'focus-ring' }, g);
+    const nodeRx = ka() ? ((themePack.chart && themePack.chart.node_radius) || 2) : 12;
+    const boxAttrs = { x: n.x, y: n.y, width: n.w, height: n.h, rx: nodeRx, class: 'box', fill: st.bg, stroke: st.border || st.bg, 'stroke-width': st.stroke || (ka() ? 1 : 1.2) };
+    if (!ka()) boxAttrs.filter = 'url(#soft-shadow)';
+    if (st.dash) boxAttrs['stroke-dasharray'] = st.dash;
+    svgEl('rect', boxAttrs, g);
+    svgEl('rect', { x: n.x - 4, y: n.y - 4, width: n.w + 8, height: n.h + 8, rx: ka() ? nodeRx : 15, class: 'sel-ring' }, g);
+    svgEl('rect', { x: n.x - 4, y: n.y - 4, width: n.w + 8, height: n.h + 8, rx: ka() ? nodeRx : 15, class: 'focus-ring' }, g);
 
     const lines = n.lines || [n.label || n.id];
     const hasCount = stats.count !== null && stats.count !== undefined;
     const countTxt = hasCount ? String(stats.count) : '';
-    const countSize = n.h >= 56 ? 30 : 27;
-    const countW = hasCount ? textWidth(countTxt, countSize, 750) : 0;
+    let countSize = n.h >= 56 ? 30 : 27;
+    if (ka()) countSize = n.w < 190 ? 16 : n.w < 280 ? 22 : (n.h >= 64 ? 28 : 22);
+    const lo = Object.assign({}, labelOpts());
+    if (ka() && n.w < 220) lo.trackingEm = 0.04;
+    else if (ka() && n.w < 320) lo.trackingEm = 0.06;
+    const ro = rateOpts();
+    const countW = hasCount ? textWidth(countTxt, countSize, 700, ro) : 0;
     const padX = n.w < 180 ? 10 : 14;
     const gapTC = 12; // gap between text block and count
     const mode = n.align || 'left'; // left | center (label centred in the box, count at right) | group (label+count centred together) | split
-    let labelSize = 15.5, subSize = 12;
-    const textW = (ls, ss) => Math.max(...lines.map((l, i) => textWidth(l, i === 0 ? ls : ss, i === 0 ? 650 : 500)));
+    let labelSize = ka() ? 12.5 : 15.5, subSize = ka() ? 10.5 : 12;
+    const textW = (ls, ss) => Math.max(...lines.map((l, i) => textWidth(l, i === 0 ? ls : ss, 500, lo)));
     let avail;
     if (!hasCount) avail = n.w - padX * 2;
     else if (mode === 'center') avail = n.w - 2 * (padX + countW + gapTC); // symmetric reservation keeps the label centred
     else avail = n.w - padX * 2 - countW - gapTC;
     let guard = 0;
-    while (textW(labelSize, subSize) > avail && labelSize > 10.5 && guard++ < 14) { labelSize -= 0.5; subSize = Math.max(9.5, subSize - 0.35); }
+    const minLabel = ka() ? 8 : 10.5;
+    while (textW(labelSize, subSize) > avail && labelSize > minLabel && guard++ < 24) { labelSize -= 0.5; subSize = Math.max(ka() ? 7.5 : 9.5, subSize - 0.35); }
     const tw = textW(labelSize, subSize);
 
     const cy = n.y + n.h / 2;
@@ -465,23 +625,29 @@
       const size = i === 0 ? labelSize : subSize;
       const baseline = top + size * 0.8;
       const t = svgEl('text', { x: tx, y: baseline, 'font-size': size.toFixed(1), class: i === 0 ? 'label' : 'sub', fill: st.fg, 'text-anchor': anchor }, g);
-      if (i === 0) t.setAttribute('font-weight', '650');
-      t.textContent = ln;
+      styleLabel(t, ln);
+      if (!ka() && i === 0) t.setAttribute('font-weight', '650');
       top += size + gapLS;
     });
     if (hasCount) {
       let cx = n.x + n.w - padX;
       if (mode === 'group') cx = tx + tw + gapTC + 8 + countW;
       const c = svgEl('text', { x: cx, y: cy + 1, 'font-size': countSize, class: 'count', fill: st.fg, 'text-anchor': 'end', 'dominant-baseline': 'middle' }, g);
+      styleMark(c);
       c.textContent = countTxt;
     }
     if (stats.kind === 'stage' && stats.stuck > 0) {
-      const r = 9.5; const bx = n.x + n.w - 1, by = n.y + 1;
+      const r = ka() ? 11 : 9.5; const bx = n.x + n.w - 1, by = n.y + 1;
       const bg = svgEl('g', { class: 'stuck-badge' }, g);
-      svgEl('circle', { cx: bx, cy: by, r, fill: '#FFFFFF', stroke: '#B91C1C', 'stroke-width': 1.6 }, bg);
-      const t = svgEl('text', { x: bx, y: by + 0.5, 'font-size': 11, 'font-weight': 750, fill: '#B91C1C', 'text-anchor': 'middle', 'dominant-baseline': 'middle' }, bg);
+      if (ka()) svgEl('circle', { cx: bx, cy: by, r, fill: '#C1272D', stroke: '#F2EFE9', 'stroke-width': 1.5 }, bg);
+      else svgEl('circle', { cx: bx, cy: by, r, fill: '#FFFFFF', stroke: '#B91C1C', 'stroke-width': 1.6 }, bg);
+      const t = svgEl('text', { x: bx, y: by + 0.5, 'font-size': 11, 'font-weight': 750, fill: ka() ? '#F2EFE9' : '#B91C1C', 'text-anchor': 'middle', 'dominant-baseline': 'middle' }, bg);
+      if (ka()) t.setAttribute('font-family', '"IBM Plex Mono", ui-monospace, monospace');
       t.textContent = String(stats.stuck);
-      svgEl('title', {}, bg).textContent = `${stats.stuck} stuck (over ${stageCfg(n.metric.stage).stuck_after_days} days in stage)`;
+      const days = stageCfg(n.metric.stage).stuck_after_days;
+      svgEl('title', {}, bg).textContent = ka()
+        ? `${stats.stuck} stuck. Over ${days} days in this stage.`
+        : `${stats.stuck} stuck (over ${days} days in stage)`;
     }
     if (interactive) {
       g.addEventListener('pointerenter', (ev) => { if (ev.pointerType !== 'touch') showNodeTip(n, stats, g); });
@@ -497,20 +663,24 @@
   function drawLegend(L, parent) {
     if (!L.legend || !L.legend.length) return;
     let [x, y] = L.legend_at || [40, L.canvas.height - 22];
+    const ink = ka() ? 'var(--ka-ink)' : '#44403C';
+    const lo = labelOpts();
     for (const it of L.legend) {
       const st = roleStyle(it.role);
-      svgEl('rect', { x, y: y - 11, width: 18, height: 13, rx: 3, fill: st.bg, stroke: st.border || st.bg }, parent);
-      const t = svgEl('text', { x: x + 26, y, class: 'legend-text', 'font-size': 13, fill: '#44403C', 'dominant-baseline': 'middle' }, parent);
-      t.textContent = it.label;
-      x += 26 + textWidth(it.label, 13, 400) + 26;
+      svgEl('rect', { x, y: y - 11, width: 18, height: 13, rx: ka() ? 2 : 3, fill: st.bg, stroke: st.border || st.bg, 'stroke-width': st.stroke || 1, 'stroke-dasharray': st.dash || null }, parent);
+      const t = svgEl('text', { x: x + 26, y, class: 'legend-text', 'font-size': 13, fill: ink, 'dominant-baseline': 'middle' }, parent);
+      styleLabel(t, it.label);
+      x += 26 + textWidth(it.label, 13, 500, lo) + 26;
     }
-    const a1 = svgEl('text', { x, y, 'font-size': 13, fill: '#44403C', 'dominant-baseline': 'middle' }, parent);
-    a1.innerHTML = '';
-    const l1 = svgEl('line', { x1: x, y1: y, x2: x + 30, y2: y, stroke: arrowColor('happy'), 'stroke-width': 2.4 }, parent);
-    const t1 = svgEl('text', { x: x + 38, y, 'font-size': 13, fill: '#44403C', 'dominant-baseline': 'middle' }, parent); t1.textContent = 'Solid = happy path';
-    const x2 = x + 38 + textWidth('Solid = happy path', 13) + 24;
+    const solid = ka() ? 'Solid is the happy path.' : 'Solid = happy path';
+    const dotted = ka() ? 'Dotted is loss or churn.' : 'Dotted = loss / churn';
+    svgEl('line', { x1: x, y1: y, x2: x + 30, y2: y, stroke: arrowColor('happy'), 'stroke-width': 2.4 }, parent);
+    const t1 = svgEl('text', { x: x + 38, y, class: 'legend-text', 'font-size': 13, fill: ink, 'dominant-baseline': 'middle' }, parent);
+    styleLabel(t1, solid);
+    const x2 = x + 38 + textWidth(solid, 13, 500, lo) + 24;
     svgEl('line', { x1: x2, y1: y, x2: x2 + 30, y2: y, stroke: arrowColor('loss'), 'stroke-width': 2.4, 'stroke-dasharray': '2 6', 'stroke-linecap': 'round' }, parent);
-    const t2 = svgEl('text', { x: x2 + 38, y, 'font-size': 13, fill: '#44403C', 'dominant-baseline': 'middle' }, parent); t2.textContent = 'Dotted = loss / churn';
+    const t2 = svgEl('text', { x: x2 + 38, y, class: 'legend-text', 'font-size': 13, fill: ink, 'dominant-baseline': 'middle' }, parent);
+    styleLabel(t2, dotted);
   }
 
   function fitChart() {
@@ -548,43 +718,47 @@
       body = rows([
         ['Deals now', num(s.count)],
         ['Value', money(s.value, cur, true)],
-        ['Avg days in stage', s.avg_days === null ? '—' : num(s.avg_days, 1)],
+        ['Avg days in stage', s.avg_days === null ? blank() : num(s.avg_days, 1)],
         ['Stuck' + (sc && sc.stuck_after_days ? ` (> ${sc.stuck_after_days} d)` : ''), s.stuck ? num(s.stuck) : '0'],
-        ['Entered · ' + pl, num(s.entered)],
-        ['Left · ' + pl, num(s.left)],
+        [(ka() ? 'Entered, ' : 'Entered · ') + pl, num(s.entered)],
+        [(ka() ? 'Left, ' : 'Left · ') + pl, num(s.left)],
       ]);
     } else if (s.kind === 'attribute') {
-      const m = n.metric;
       body = rows([
         ['Deals', num(s.count)],
         ['Value', money(s.value, cur, true)],
       ]);
     } else if (s.kind === 'transitions') {
       body = rows([
-        ['Deals · ' + pl, num(s.count)],
+        [(ka() ? 'Deals, ' : 'Deals · ') + pl, num(s.count)],
         ['Value', money(s.value, cur, true)],
       ]);
     }
     const note = (n.metric && n.metric.note) || '';
-    tip(`<h3>${esc(nodeName(n))}</h3>${s.kind === 'stage' ? '<p class="tt-sub">Current stage snapshot</p>' : ''}<dl>${body}</dl><p class="tt-foot">${note ? esc(note) + ' · ' : ''}Click to list deals</p>`, g);
+    const stageSub = ka() ? 'Deals in this stage now.' : 'Current stage snapshot';
+    const foot = ka()
+      ? `${note ? esc(note) + ' ' : ''}Open the list of deals.`
+      : `${note ? esc(note) + ' · ' : ''}Click to list deals`;
+    tip(`<h3>${esc(nodeName(n))}</h3>${s.kind === 'stage' ? `<p class="tt-sub">${stageSub}</p>` : ''}<dl>${body}</dl><p class="tt-foot">${foot}</p>`, g);
   }
   function showEdgeTip(e, s, g) {
     const cur = cfg().currency || 'USD'; const pl = periodLabel().toLowerCase();
     const m = e.metric || {};
     let title = e.label || 'Transition';
     let sub = '';
-    if (m.type === 'transition') sub = `${m.from_stage} → ${m.to_stage}`;
-    else if (m.type === 'transitions') sub = m.transitions.map(([f, t]) => `${f} → ${t}`).join(' · ');
+    if (m.type === 'transition') sub = ka() ? `${m.from_stage} to ${m.to_stage}` : `${m.from_stage} → ${m.to_stage}`;
+    else if (m.type === 'transitions') sub = m.transitions.map(([f, t]) => ka() ? `${f} to ${t}` : `${f} → ${t}`).join(ka() ? '. ' : ' · ');
     let body;
     if (s && m.type !== 'none') {
       body = rows([
-        ['Conversion · ' + pl, pct(s.rate), 'accent'],
-        ['Moved · ' + pl, `${num(s.moved)} of ${num(s.exits)} exits`],
+        [(ka() ? 'Conversion, ' : 'Conversion · ') + pl, pct(s.rate), ka() ? '' : 'accent'],
+        [(ka() ? 'Moved, ' : 'Moved · ') + pl, `${num(s.moved)} of ${num(s.exits)} exits`],
         ['Value moved', money(s.value, cur, true)],
       ]);
     } else body = '';
     const note = m.note || '';
-    tip(`<h3>${esc(title)}</h3>${sub ? `<p class="tt-sub">${esc(sub)}</p>` : ''}${body ? `<dl>${body}</dl>` : ''}<p class="tt-foot">${note ? esc(note) : 'Click to list the deals that made this move'}</p>`, g);
+    const foot = note ? esc(note) : (ka() ? 'Open the deals that made this move.' : 'Click to list the deals that made this move');
+    tip(`<h3>${esc(title)}</h3>${sub ? `<p class="tt-sub">${esc(sub)}</p>` : ''}${body ? `<dl>${body}</dl>` : ''}<p class="tt-foot">${foot}</p>`, g);
   }
   function tip(html, target) {
     const t = $('tooltip'); t.innerHTML = html; t.hidden = false;
@@ -633,13 +807,13 @@
       title = nodeName(n);
       if (s.kind === 'stage') {
         eyebrow = 'Stage';
-        sub = 'Deals currently in this stage';
+        sub = ka() ? 'Deals in this stage now.' : 'Deals currently in this stage';
         const sc = stageCfg(s.stage);
-        statsHtml = statBlocks([['Deals', num(s.count)], ['Value', money(s.value, cur, true)], ['Avg days', s.avg_days === null ? '—' : num(s.avg_days, 1)], ['Stuck', num(s.stuck) + (sc && sc.stuck_after_days ? ` <small>&gt;${sc.stuck_after_days}d</small>` : '')]]);
+        statsHtml = statBlocks([['Deals', num(s.count)], ['Value', money(s.value, cur, true)], ['Avg days', s.avg_days === null ? blank() : num(s.avg_days, 1)], ['Stuck', num(s.stuck) + (sc && sc.stuck_after_days ? ` <small>&gt;${sc.stuck_after_days}d</small>` : '')]]);
         columns = dealColumns();
         rowsData = s.deals.map((d) => dealRow(d));
       } else {
-        eyebrow = s.kind === 'transitions' ? 'Operating loop · ' + pl : 'Group';
+        eyebrow = s.kind === 'transitions' ? (ka() ? 'Operating loop. ' + pl : 'Operating loop · ' + pl) : 'Group';
         sub = (n.metric && n.metric.note) || '';
         statsHtml = statBlocks([['Deals', num(s.count)], ['Value', money(s.value, cur, true)]]);
         columns = dealColumns();
@@ -647,9 +821,9 @@
       }
     } else {
       const e = findEdge(sel.id); const s = edgeStats(e); const m = e.metric || {};
-      eyebrow = 'Transition · ' + pl;
+      eyebrow = ka() ? 'Transition. ' + pl : 'Transition · ' + pl;
       title = e.label || 'Transition';
-      sub = m.type === 'transition' ? `${m.from_stage} → ${m.to_stage}` : m.type === 'transitions' ? m.transitions.map(([f, t]) => `${f} → ${t}`).join(' · ') : '';
+      sub = m.type === 'transition' ? (ka() ? `${m.from_stage} to ${m.to_stage}` : `${m.from_stage} → ${m.to_stage}`) : m.type === 'transitions' ? m.transitions.map(([f, t]) => ka() ? `${f} to ${t}` : `${f} → ${t}`).join(ka() ? '. ' : ' · ') : '';
       if (s) statsHtml = statBlocks([['Conversion', pct(s.rate)], ['Moved', num(s.moved)], ['Exits from source', num(s.exits)], ['Value moved', money(s.value, cur, true)]]);
       columns = transitionColumns();
       const idx = dealById();
@@ -688,13 +862,13 @@
   function dealRow(d) {
     const days = dealDays(d);
     return {
-      name: d.name, owner: d.owner || '—', value: d.value, days: days === null ? null : Math.round(days),
+      name: d.name, owner: d.owner || blank(), value: d.value, days: days === null ? null : Math.round(days),
       next_step: d.next_step || '', next_step_date: d.next_step_date, stuck: isStuck(d), crm_url: d.crm_url, stage: d.stage,
     };
   }
   function transitionRow(c, d) {
     return {
-      name: (d && d.name) || c.deal_name || c.deal_id, owner: (d && d.owner) || '—', value: d ? d.value : null,
+      name: (d && d.name) || c.deal_name || c.deal_id, owner: (d && d.owner) || blank(), value: d ? d.value : null,
       date: c.occurred_at, to: d ? d.stage : '', crm_url: d && d.crm_url, stuck: false,
     };
   }
@@ -735,11 +909,11 @@
       switch (c.key) {
         case 'name': return `<td class="name">${esc(r.name)}${r.stuck ? '<span class="stuck">stuck</span>' : ''}</td>`;
         case 'owner': return `<td>${esc(r.owner)}</td>`;
-        case 'value': return `<td class="num">${r.value ? esc(money(r.value, cur, false)) : '<span class="muted">—</span>'}</td>`;
-        case 'days': return `<td class="num">${r.days === null || r.days === undefined ? '—' : r.days}</td>`;
-        case 'next_step': return `<td>${r.next_step ? esc(r.next_step) : '<span class="muted">—</span>'}${r.next_step_date ? `<div class="muted" style="font-size:11.5px">${esc(fmtDate(r.next_step_date, tz()))}</div>` : ''}</td>`;
+        case 'value': return `<td class="num">${r.value ? esc(money(r.value, cur, false)) : `<span class="muted">${esc(blank())}</span>`}</td>`;
+        case 'days': return `<td class="num">${r.days === null || r.days === undefined ? esc(blank()) : r.days}</td>`;
+        case 'next_step': return `<td>${r.next_step ? esc(r.next_step) : `<span class="muted">${esc(blank())}</span>`}${r.next_step_date ? `<div class="muted" style="font-size:${ka() ? '16px' : '11.5px'}">${esc(fmtDate(r.next_step_date, tz()))}</div>` : ''}</td>`;
         case 'date': return `<td>${esc(fmtDate(r.date, tz()))}</td>`;
-        case 'to': return `<td>${esc(r.to || '—')}</td>`;
+        case 'to': return `<td>${esc(r.to || blank())}</td>`;
         case 'crm': return `<td class="num">${r.crm_url ? `<a class="crm" href="${esc(r.crm_url)}" target="_blank" rel="noopener noreferrer">${esc(crmLabel)} ↗</a>` : ''}</td>`;
         default: return '<td></td>';
       }
@@ -750,9 +924,46 @@
   }
 
   // ---------------------------------------------------------------- footer
+  function fmtMs(ms) {
+    const parts = new Intl.DateTimeFormat('en-GB', { timeZone: tz(), day: 'numeric', month: 'short', year: 'numeric' }).formatToParts(new Date(ms));
+    const g = {};
+    for (const p of parts) if (p.type !== 'literal') g[p.type] = p.value;
+    return g.day + ' ' + g.month + ' ' + g.year;
+  }
+  function renderSpec() {
+    const plate = $('spec-plate');
+    if (!plate) return;
+    if (!ka()) { plate.hidden = true; return; }
+    plate.hidden = false;
+    const deals = state.payload.deals || [];
+    const changes = state.payload.stage_changes || [];
+    const times = [];
+    for (const d of deals) { const t = parseT(d.created_at); if (!isNaN(t)) times.push(t); }
+    for (const c of changes) { const t = parseT(c.occurred_at); if (!isNaN(t)) times.push(t); }
+    const span = times.length ? fmtMs(Math.min.apply(null, times)) + ' to ' + fmtMs(Math.max.apply(null, times)) : blank();
+    const stages = (state.payload.stages_config || []).length || ((cfg().headline && cfg().headline.pipeline_stages) || []).length;
+    const facts = [
+      ['Span', span],
+      ['Deals on file', num(deals.length)],
+      ['Stages tracked', num(stages)],
+      ['Data as of', fmtDate(state.payload.generated_at, tz())],
+    ];
+    $('spec-facts').innerHTML = facts.map(([k, v]) => `<div class="spec-row"><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('');
+  }
   function renderFooter() {
     const p = state.payload;
     const when = fmtDateTime(p.generated_at, tz());
+    if (ka()) {
+      const src = p.sample ? 'Sample data.' : (p.source === 'static' ? 'Static file.' : 'Live data.');
+      let extra = '';
+      if (p.unmapped_stages && p.unmapped_stages.length) {
+        const n = p.unmapped_stages.reduce((s, u) => s + u.count, 0);
+        extra += ' ' + n + ' deals sit outside this process.';
+      }
+      if (p.stale) extra += ' Live refresh failed. Showing the last good data.';
+      $('foot').innerHTML = `<span>Stage counts show the deals in that stage now. Arrow rates use moves in the selected period.</span><span>Updated ${esc(when)}. ${esc(src)}${esc(extra)}</span>`;
+      return;
+    }
     const src = p.source === 'static' ? 'static file' : p.source === 'sample' ? 'sample data' : 'n8n · Attio + event log';
     const unmapped = p.unmapped_stages && p.unmapped_stages.length ? ` · ${p.unmapped_stages.reduce((s, u) => s + u.count, 0)} deals in stages outside the process (${p.unmapped_stages.map((u) => u.stage).join(', ')})` : '';
     const stale = p.stale ? ` · STALE: ${p.stale_reason || 'live refresh failed'}, showing the last good data` : '';
@@ -768,11 +979,12 @@
     try {
       state.payload = await loadPayload();
     } catch (e) { showState(e.message); return; }
-    hideState();
     const periods = cfg().periods || [{ id: '30d' }, { id: '90d' }, { id: 'ytd' }];
     const qp = new URLSearchParams(location.search).get('period');
     state.period = periods.some((p) => p.id === qp) ? qp : (cfg().default_period || periods[0].id);
-    applyTheme(); renderPeriods(); renderKpis(); renderChart(); renderFooter();
+    try { await applyTheme(); } catch (e) { showState(e.message); return; }
+    hideState();
+    renderPeriods(); renderKpis(); renderSpec(); renderChart(); renderFooter();
 
     $('drawer-close').addEventListener('click', closeDrawer);
     $('scrim').addEventListener('click', closeDrawer);

@@ -1,0 +1,15 @@
+// Committed KineticArc preview. No secrets.
+// Used when clients/kineticarc/client.jsonc is not on this machine.
+// A real client stays gitignored and selects the pack with branding.theme.
+{
+  "extends": "example",
+  "client_id": "kineticarc",
+  "display_name": "KineticArc",
+  "branding": {
+    "theme": "kineticarc",
+    "name": "KineticArc",
+    "dashboard_title": "Pipeline counts.",
+    "kicker": "Sales",
+    "logo_alt": "KineticArc"
+  }
+}

@@ -528,7 +528,11 @@
   "schedules": {"followup_cron": "0 9 * * 1-5", "transcript_cron": "15 */2 * * *", "reconciliation_cron": "0 2 * * *"},
 
   // ---- Branding for the dashboard. Everything the page shows that is client-specific lives here.
-  // Replace the neutral blue palette below with your own. The dashboard has no other colour settings.
+  // Replace the neutral palette below with your own, or set "theme" to a pack in dashboard/themes/.
+  // "kineticarc" is the KineticArc pack (Concrete background, Mill White type). It ships in the repo,
+  // so the gitignored client folder does not have to carry the logo files.
+  // Optional "surface": "light" uses Mill White instead. Omit both for this default look.
+  // "customize": true keeps the colors, roles, and arrows below instead of the pack palette.
   "branding": {
     // Shown in the header when no logo is set, and in the browser tab.
     "name": "Example Co",
@@ -537,9 +541,10 @@
     // (here: clients/example/public/logo.png). Use a transparent PNG/SVG that reads on header_bg. null = show the name as text.
     "logo": null,
     "logo_alt": "Example Co",
-    // CSS font-family stack. The dashboard loads no web fonts by itself (no third-party requests).
-    // To use a hosted font, set font_css_url to a stylesheet that defines it (null = none).
-    "font_family": "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+    // CSS font-family stack. The default theme loads no web fonts (no third-party requests).
+    // A named theme may load its own faces. KineticArc loads Space Grotesk and IBM Plex from Google Fonts.
+    // To use another hosted font, set font_css_url to a stylesheet that defines it (null = none).
+    "font_family": "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif",
     "font_css_url": null,
     "colors": {
       // primary: buttons, selected rings, accents. primary_ink: darker shade used for links on white.
