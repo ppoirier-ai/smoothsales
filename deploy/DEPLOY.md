@@ -107,5 +107,8 @@ All clients share the same page files (`dashboard/`, mounted read-only at `/srv/
    forwards to workflow 07, so the token never reaches the browser. The direct webhook path `/webhook/ss/*/dashboard` returns 404.
 
 The generated snippets contain password hashes and the webhook token: they are gitignored, never commit them.
-To change or revoke a login, edit `auth.users`, re-render, copy and reload. Logo files go in `clients/<client_id>/public/`.
-Local preview with sample data: `python3 tools/dashboard_preview.py <client_id> --serve` (see `dashboard/README.md`).
+To change or revoke a login, edit `auth.users`, re-render, copy and reload. Custom logo files go in `clients/<client_id>/public/`.
+
+To use a shipped theme instead of per-client colours, set `branding.theme` in `client.jsonc`. `"kineticarc"` selects `dashboard/themes/kineticarc/` (Concrete background and Mill White type by default). `"surface": "light"` selects the Mill White surface of that same pack. The official lockup ships in the theme folder, which is part of the dashboard mount, so it does not go in the gitignored client folder. Set `branding.customize` to `true` only when this client's own `colors`, `roles`, and `arrows` should replace the pack.
+
+Local preview with sample data: `python3 tools/dashboard_preview.py <client_id> --serve` (see `dashboard/README.md`). If `clients/kineticarc/` is not on the machine, `python3 tools/dashboard_preview.py kineticarc --out dashboard-preview` uses the committed preview config.

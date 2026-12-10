@@ -1,0 +1,562 @@
+/* KineticArc pack. Dark Concrete surface is the default.
+   Palette only: Concrete #1F1F1F, Mill White #F2EFE9, Orange #E85A1A,
+   Steel #7A7A7A, Annealed #B8B3AA, Furnace Red #C1272D, Signal Yellow #F5B719.
+   Steel on Concrete is 3.84:1, so secondary text and hairlines use Annealed (7.90:1).
+   Furnace Red on Concrete is 2.82:1, so red is a fill with Mill White text, not a hairline.
+   No gradients, tints, opacity washes, or shadows. */
+
+html[data-theme="kineticarc"] {
+  color-scheme: dark;
+  --ka-bg: #1F1F1F;
+  --ka-ink: #F2EFE9;
+  --ka-muted: #B8B3AA;
+  --ka-hair: #B8B3AA;
+  --ka-rule: #B8B3AA;
+  --ka-accent: #E85A1A;
+  --ka-alert: #C1272D;
+  --ka-caution: #F5B719;
+  --ka-display: "Space Grotesk", sans-serif;
+  --ka-body: "IBM Plex Sans", sans-serif;
+  --ka-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --ka-motion: 560ms;
+  --ka-ease: cubic-bezier(0.62, 0.05, 0.25, 1);
+  --bg: var(--ka-bg);
+  --paper: var(--ka-bg);
+  --ink: var(--ka-ink);
+  --muted: var(--ka-muted);
+  --line: var(--ka-hair);
+  --header-bg: var(--ka-bg);
+  --header-fg: var(--ka-ink);
+  --primary: var(--ka-accent);
+  --primary-contrast: var(--ka-bg);
+  --primary-ink: var(--ka-accent);
+  --caption: var(--ka-muted);
+  --font: var(--ka-body);
+  --radius: 2px;
+  --shadow-sm: none;
+  --shadow-md: none;
+}
+
+html[data-theme="kineticarc"] body {
+  display: block;
+  height: auto;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--ka-bg);
+  color: var(--ka-ink);
+  font-family: var(--ka-body);
+  font-size: 17px;
+  line-height: 1.55;
+  padding: 48px 56px 40px;
+}
+
+html[data-theme="kineticarc"] .skip {
+  border-radius: 2px;
+  background: var(--ka-ink);
+  color: var(--ka-bg);
+}
+
+html[data-theme="kineticarc"] .top {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  column-gap: 24px;
+  row-gap: 0;
+  height: auto;
+  padding: 0;
+  background: transparent;
+  color: var(--ka-ink);
+  align-items: start;
+}
+html[data-theme="kineticarc"] .top::after { content: none; }
+
+html[data-theme="kineticarc"] .brand,
+html[data-theme="kineticarc"] .top-right { display: contents; }
+
+html[data-theme="kineticarc"] .logo-wrap {
+  display: block;
+  grid-column: 1 / 7;
+  grid-row: 1;
+  margin: 0 0 40px;
+  padding: 0;
+}
+html[data-theme="kineticarc"] .logo {
+  display: block;
+  height: 48px;
+  width: auto;
+  min-width: 120px;
+  max-width: none;
+  background: none;
+  filter: none;
+}
+html[data-theme="kineticarc"] .brand-kicker {
+  display: block;
+  grid-column: 1 / 8;
+  grid-row: 2;
+  margin: 0 0 8px;
+  font-family: var(--ka-mono);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ka-muted);
+}
+html[data-theme="kineticarc"] .brand-name,
+html[data-theme="kineticarc"] .brand-sep { display: none; }
+html[data-theme="kineticarc"] .brand-name:not([hidden]) {
+  display: block;
+  grid-column: 1 / 8;
+  grid-row: 1;
+  margin: 0 0 28px;
+  font-family: var(--ka-display);
+  font-weight: 700;
+  font-size: 32px;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  color: var(--ka-ink);
+}
+html[data-theme="kineticarc"] .brand-title {
+  display: block;
+  grid-column: 1 / 8;
+  grid-row: 3;
+  margin: 0;
+  font-family: var(--ka-display);
+  font-weight: 700;
+  font-size: 56px;
+  line-height: 0.95;
+  letter-spacing: -0.045em;
+  color: var(--ka-ink);
+  white-space: normal;
+}
+
+html[data-theme="kineticarc"] .sample-badge {
+  grid-column: 8 / 13;
+  grid-row: 1;
+  justify-self: end;
+  align-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  margin: 0;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ka-caution);
+  border: 1px solid var(--ka-caution);
+  font-family: var(--ka-mono);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+html[data-theme="kineticarc"] .sample-badge svg { display: none; }
+
+html[data-theme="kineticarc"] .periods {
+  grid-column: 8 / 13;
+  grid-row: 3;
+  justify-self: end;
+  align-self: end;
+  display: inline-flex;
+  gap: 8px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+}
+html[data-theme="kineticarc"] .periods button {
+  border: 1px solid var(--ka-hair);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--ka-ink);
+  font-family: var(--ka-mono);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 8px 12px;
+  transition: background var(--ka-motion) var(--ka-ease), color var(--ka-motion) var(--ka-ease), border-color var(--ka-motion) var(--ka-ease);
+}
+html[data-theme="kineticarc"] .periods button:hover {
+  color: var(--ka-ink);
+  border-color: var(--ka-ink);
+}
+html[data-theme="kineticarc"] .periods button[aria-checked="true"] {
+  background: var(--ka-ink);
+  color: var(--ka-bg);
+  border-color: var(--ka-ink);
+}
+html[data-theme="kineticarc"] .periods button:focus-visible {
+  outline: 1px solid var(--ka-ink);
+  outline-offset: 3px;
+}
+
+html[data-theme="kineticarc"] .kpis {
+  grid-column: 1 / 13;
+  grid-row: 4;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  column-gap: 24px;
+  gap: 18px 24px;
+  margin: 36px 0 0;
+  padding: 0 0 20px;
+  border-bottom: 2px solid var(--ka-accent);
+}
+html[data-theme="kineticarc"] .kpi { grid-column: span 4; gap: 8px; }
+html[data-theme="kineticarc"] .kpi dd {
+  font-family: var(--ka-display);
+  font-weight: 700;
+  font-size: 44px;
+  line-height: 1;
+  letter-spacing: -0.045em;
+  color: var(--ka-accent);
+}
+html[data-theme="kineticarc"] .kpi dt {
+  font-family: var(--ka-mono);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ka-muted);
+}
+
+html[data-theme="kineticarc"] .spec-plate {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 36px;
+  margin: 28px 0 0;
+  padding: 18px 0;
+  border-top: 1px solid var(--ka-rule);
+  border-bottom: 1px solid var(--ka-rule);
+  background: transparent;
+}
+html[data-theme="kineticarc"] .spec-mark {
+  display: block;
+  height: 72px;
+  width: auto;
+  margin: 8px 8px 8px 4px;
+}
+html[data-theme="kineticarc"] #spec-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px 28px;
+  margin: 0;
+}
+html[data-theme="kineticarc"] .spec-row { min-width: 0; }
+html[data-theme="kineticarc"] .spec-plate dt,
+html[data-theme="kineticarc"] .spec-plate dd {
+  font-family: var(--ka-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  margin: 0;
+}
+html[data-theme="kineticarc"] .spec-plate dt {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ka-muted);
+}
+html[data-theme="kineticarc"] .spec-plate dd {
+  margin-top: 6px;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--ka-ink);
+  white-space: nowrap;
+}
+
+html[data-theme="kineticarc"] .main {
+  display: block;
+  padding: 28px 0 0;
+  min-height: 0;
+}
+html[data-theme="kineticarc"] .chart-scroll {
+  height: min(860px, 78vh);
+  min-height: 520px;
+  min-width: 0;
+  max-width: 100%;
+  background: var(--ka-bg);
+  border: 1px solid var(--ka-hair);
+  border-radius: 2px;
+  box-shadow: none;
+}
+/* The flowchart stays 1080px wide on a narrow screen and scrolls from the left edge.
+   A flex item shrinks to the container, and centering that row clips the left side. */
+html[data-theme="kineticarc"] .chart-scroll:has(.chart.is-scroll) {
+  justify-content: flex-start;
+}
+html[data-theme="kineticarc"] .chart.is-scroll {
+  flex-shrink: 0;
+  min-width: 1080px;
+}
+html[data-theme="kineticarc"] .chart-scroll:focus-visible {
+  outline: 1px solid var(--ka-ink);
+  outline-offset: 3px;
+}
+html[data-theme="kineticarc"] .foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 28px;
+  padding: 18px 0 0;
+  font-family: var(--ka-body);
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--ka-muted);
+}
+
+html[data-theme="kineticarc"] .node .box { transition: stroke-width 520ms var(--ka-ease); }
+html[data-theme="kineticarc"] .node:hover .box,
+html[data-theme="kineticarc"] .node.is-hover .box { filter: none; }
+html[data-theme="kineticarc"] .node .sub { opacity: 1; }
+html[data-theme="kineticarc"] .node .label,
+html[data-theme="kineticarc"] .node .sub,
+html[data-theme="kineticarc"] .pill .kpi-name,
+html[data-theme="kineticarc"] .legend-text,
+html[data-theme="kineticarc"] .caption {
+  font-family: var(--ka-mono);
+  letter-spacing: 0.1em;
+}
+html[data-theme="kineticarc"] .node .count,
+html[data-theme="kineticarc"] .pill .rate {
+  font-family: var(--ka-display);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+html[data-theme="kineticarc"] .pill rect {
+  fill: var(--ka-bg);
+  stroke: var(--ka-hair);
+}
+html[data-theme="kineticarc"] .pill .kpi-name { fill: var(--ka-muted); }
+html[data-theme="kineticarc"] .legend-text,
+html[data-theme="kineticarc"] .caption { fill: var(--ka-ink); }
+html[data-theme="kineticarc"] .edge:hover .line,
+html[data-theme="kineticarc"] .edge.is-hover .line { stroke-width: 3.2; }
+html[data-theme="kineticarc"] .focus-ring { stroke: var(--ka-ink); }
+html[data-theme="kineticarc"] .sel-ring { stroke: var(--ka-accent); }
+
+html[data-theme="kineticarc"] .tooltip {
+  background: var(--ka-ink);
+  color: var(--ka-bg);
+  border: 1px solid var(--ka-ink);
+  border-radius: 2px;
+  box-shadow: none;
+  font-family: var(--ka-body);
+  font-size: 16px;
+  line-height: 1.5;
+  animation: ka-y 480ms var(--ka-ease);
+}
+html[data-theme="kineticarc"] .tooltip h3 {
+  font-family: var(--ka-display);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  font-size: 20px;
+}
+html[data-theme="kineticarc"] .tooltip dt,
+html[data-theme="kineticarc"] .tooltip .tt-sub,
+html[data-theme="kineticarc"] .tooltip .tt-foot,
+html[data-theme="kineticarc"] .tooltip .accent { color: inherit; }
+html[data-theme="kineticarc"] .tooltip dt,
+html[data-theme="kineticarc"] .tooltip .tt-sub {
+  font-family: var(--ka-mono);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+html[data-theme="kineticarc"] .tooltip .tt-foot {
+  border-top: 1px solid currentColor;
+  font-size: 16px;
+}
+
+html[data-theme="kineticarc"] .scrim {
+  background: transparent;
+  animation: none;
+}
+html[data-theme="kineticarc"] .drawer {
+  background: var(--ka-bg);
+  color: var(--ka-ink);
+  box-shadow: none;
+  border-left: 1px solid var(--ka-hair);
+  animation: ka-y 600ms var(--ka-ease);
+}
+html[data-theme="kineticarc"] .drawer-head {
+  border-top: 0;
+  border-bottom: 1px solid var(--ka-hair);
+}
+html[data-theme="kineticarc"] .eyebrow {
+  font-family: var(--ka-mono);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ka-muted);
+}
+html[data-theme="kineticarc"] .drawer h2 {
+  font-family: var(--ka-display);
+  font-weight: 700;
+  font-size: 32px;
+  letter-spacing: -0.04em;
+  color: var(--ka-ink);
+}
+html[data-theme="kineticarc"] .drawer-sub {
+  font-family: var(--ka-body);
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--ka-muted);
+}
+html[data-theme="kineticarc"] .icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 2px;
+  border: 1px solid var(--ka-hair);
+  background: var(--ka-bg);
+  color: var(--ka-ink);
+}
+html[data-theme="kineticarc"] .icon-btn:hover { background: var(--ka-bg); border-color: var(--ka-ink); }
+html[data-theme="kineticarc"] .icon-btn:focus-visible {
+  outline: 1px solid var(--ka-ink);
+  outline-offset: 3px;
+}
+html[data-theme="kineticarc"] .drawer-stats .stat {
+  background: transparent;
+  border-radius: 0;
+  border-top: 1px solid var(--ka-hair);
+  padding: 10px 0 4px;
+}
+html[data-theme="kineticarc"] .drawer-stats dt {
+  font-family: var(--ka-mono);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ka-muted);
+}
+html[data-theme="kineticarc"] .drawer-stats dd {
+  font-family: var(--ka-display);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--ka-ink);
+}
+html[data-theme="kineticarc"] .search input {
+  height: 42px;
+  border-radius: 2px;
+  border: 1px solid var(--ka-hair);
+  background: var(--ka-bg);
+  color: var(--ka-ink);
+  font-family: var(--ka-body);
+  font-size: 16px;
+}
+html[data-theme="kineticarc"] .search input:focus {
+  outline: 1px solid var(--ka-ink);
+  border-color: var(--ka-ink);
+}
+html[data-theme="kineticarc"] .drawer-count {
+  font-family: var(--ka-mono);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ka-muted);
+}
+html[data-theme="kineticarc"] table.deals { font-size: 16px; }
+html[data-theme="kineticarc"] table.deals th {
+  background: var(--ka-bg);
+  font-family: var(--ka-mono);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ka-muted);
+  border-bottom: 1px solid var(--ka-hair);
+}
+html[data-theme="kineticarc"] table.deals td {
+  border-bottom: 1px solid var(--ka-hair);
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ka-ink);
+}
+html[data-theme="kineticarc"] table.deals tbody tr:hover td {
+  background: transparent;
+  box-shadow: inset 2px 0 0 var(--ka-ink);
+}
+html[data-theme="kineticarc"] table.deals .stuck {
+  background: var(--ka-alert);
+  color: #F2EFE9;
+  border-radius: 999px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-family: var(--ka-mono);
+}
+html[data-theme="kineticarc"] table.deals a.crm {
+  color: var(--ka-ink);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+html[data-theme="kineticarc"] table.deals th[aria-sort="ascending"] .arrow,
+html[data-theme="kineticarc"] table.deals th[aria-sort="descending"] .arrow { color: var(--ka-accent); }
+html[data-theme="kineticarc"] .state {
+  inset: 0;
+  background: var(--ka-bg);
+  color: var(--ka-muted);
+  font-family: var(--ka-body);
+  font-size: 17px;
+}
+
+@keyframes ka-x {
+  from { transform: translateX(-16px); }
+  to { transform: none; }
+}
+@keyframes ka-y {
+  from { transform: translateY(20px); }
+  to { transform: none; }
+}
+html[data-theme="kineticarc"] .logo-wrap,
+html[data-theme="kineticarc"] .brand-title {
+  animation: ka-x 520ms var(--ka-ease) both;
+}
+html[data-theme="kineticarc"] .spec-plate {
+  animation: ka-x 600ms var(--ka-ease) both;
+}
+html[data-theme="kineticarc"] .chart-scroll {
+  animation: ka-y 640ms var(--ka-ease) both;
+}
+
+@media (max-width: 980px) {
+  html[data-theme="kineticarc"] body { padding: 32px 24px 28px; }
+  html[data-theme="kineticarc"] .brand-title { font-size: 40px; }
+  html[data-theme="kineticarc"] .kpi dd { font-size: 34px; }
+  html[data-theme="kineticarc"] .logo { height: 40px; }
+  html[data-theme="kineticarc"] .logo-wrap { margin-bottom: 28px; }
+  html[data-theme="kineticarc"] #spec-facts { grid-template-columns: 1fr 1fr; }
+}
+/* The span is a date range. It takes its own row until four columns can hold it
+   without running into the next label. */
+@media (max-width: 1160px) {
+  html[data-theme="kineticarc"] #spec-facts .spec-row:first-child { grid-column: 1 / -1; }
+  html[data-theme="kineticarc"] .spec-plate dd { white-space: normal; }
+}
+@media (max-width: 720px) {
+  html[data-theme="kineticarc"] .top {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+  }
+  html[data-theme="kineticarc"] .brand {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  html[data-theme="kineticarc"] .top-right {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  html[data-theme="kineticarc"] .kpis { width: 100%; margin-top: 8px; }
+  html[data-theme="kineticarc"] .kpi { grid-column: span 12; }
+  html[data-theme="kineticarc"] .sample-badge,
+  html[data-theme="kineticarc"] .periods,
+  html[data-theme="kineticarc"] .brand-title,
+  html[data-theme="kineticarc"] .brand-kicker,
+  html[data-theme="kineticarc"] .logo-wrap { grid-column: auto; grid-row: auto; justify-self: start; }
+  html[data-theme="kineticarc"] .spec-plate { grid-template-columns: 1fr; gap: 16px; }
+  html[data-theme="kineticarc"] .foot { flex-direction: column; }
+  html[data-theme="kineticarc"] .chart-scroll { min-height: 420px; height: 70vh; }
+}

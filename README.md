@@ -110,7 +110,7 @@ cp -r clients/example clients/<client_id>
 
 Edit `clients/<client_id>/client.jsonc`:
 
-- **Branding** (`branding`): `name`, `dashboard_title`, colours, arrow colours, and an optional logo. Put the logo file in `clients/<client_id>/public/` and point `branding.logo` at `assets/<filename>`. `null` shows the name as text. The page has no other colour source; see [dashboard/README.md](dashboard/README.md).
+- **Branding** (`branding`): `name`, `dashboard_title`, colours, arrow colours, and an optional logo. Put a custom logo in `clients/<client_id>/public/` and point `branding.logo` at `assets/<filename>`. `null` shows the name as text. Or set `"theme": "kineticarc"` to use the committed KineticArc pack in `dashboard/themes/kineticarc/` (dark Concrete surface by default, `"surface": "light"` for Mill White). The pack owns type, color, and the official lockup, so those files do not have to live in the gitignored client folder. See [dashboard/README.md](dashboard/README.md).
 - **Stages** (`stages`): `title` must match the Attio status title exactly. Set each `crm_status_id`, plus `stuck_after_days`, `required_fields`, and `required_values` for the checks you want.
 - **CRM IDs** (`crm`): `deal_object_id` and `stage_attribute_id` from Attio. Generate `crm.webhook_path_token` with `openssl rand -hex 16`. The Attio webhook URL is `https://<N8N_DOMAIN>/webhook/ss/<client_id>/<token>/attio`.
 - Leave `n8n.event_logger_workflow_id`, `n8n.error_workflow_id`, and every `n8n.credentials.*.id` as placeholders until after the first import. Set each `n8n.credentials.*.name` to the name you will type in n8n. The example uses names like `example · Attio API`; replace the `example` prefix with this client's id.
@@ -192,6 +192,14 @@ python3 tools/dashboard_preview.py <client_id> --out dashboard-preview --serve 8
 ```
 
 Open `http://127.0.0.1:8800/<client_id>/`. The script writes sample deals that follow that client's stages and transitions, and the page shows a **Sample data** badge (`"sample": true`). `dashboard-preview/` is gitignored. Pass `--payload saved-api-response.json` to preview a real workflow 07 response. Browsers block `fetch` on `file://`, so use `--serve` rather than opening `index.html` directly. Schema and theming notes are in [dashboard/README.md](dashboard/README.md).
+
+KineticArc, including a checkout that has no `clients/kineticarc/` folder:
+
+```bash
+python3 tools/dashboard_preview.py kineticarc --out dashboard-preview
+```
+
+That uses the committed preview config at `dashboard/themes/kineticarc/preview/client.jsonc` (no secrets) and writes `dashboard-preview/kineticarc/`. Add `--serve 8800` and open `http://127.0.0.1:8800/kineticarc/`. `?surface=light` on a sample payload switches the same pack to Mill White.
 
 ### Backups
 
