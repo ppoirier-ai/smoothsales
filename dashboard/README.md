@@ -99,7 +99,7 @@ KineticArc is `dashboard/themes/kineticarc/`. The default surface is dark Concre
 }
 ```
 
-Preview when `clients/kineticarc/` is not present (the committed file holds no secrets):
+Preview when `clients/kineticarc/` is not present (the committed file holds no secrets). That preview config uses `America/New_York`:
 
 ```bash
 python3 tools/dashboard_preview.py kineticarc --out dashboard-preview --serve 8800

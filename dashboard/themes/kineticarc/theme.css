@@ -115,6 +115,7 @@ html[data-theme="kineticarc"] .brand-name:not([hidden]) {
   color: var(--ka-ink);
 }
 html[data-theme="kineticarc"] .brand-title {
+  display: block;
   grid-column: 1 / 8;
   grid-row: 3;
   margin: 0;
@@ -269,10 +270,21 @@ html[data-theme="kineticarc"] .main {
 html[data-theme="kineticarc"] .chart-scroll {
   height: min(860px, 78vh);
   min-height: 520px;
+  min-width: 0;
+  max-width: 100%;
   background: var(--ka-bg);
   border: 1px solid var(--ka-hair);
   border-radius: 2px;
   box-shadow: none;
+}
+/* The flowchart stays 1080px wide on a narrow screen and scrolls from the left edge.
+   A flex item shrinks to the container, and centering that row clips the left side. */
+html[data-theme="kineticarc"] .chart-scroll:has(.chart.is-scroll) {
+  justify-content: flex-start;
+}
+html[data-theme="kineticarc"] .chart.is-scroll {
+  flex-shrink: 0;
+  min-width: 1080px;
 }
 html[data-theme="kineticarc"] .chart-scroll:focus-visible {
   outline: 1px solid var(--ka-ink);
@@ -510,6 +522,12 @@ html[data-theme="kineticarc"] .chart-scroll {
   html[data-theme="kineticarc"] .logo { height: 40px; }
   html[data-theme="kineticarc"] .logo-wrap { margin-bottom: 28px; }
   html[data-theme="kineticarc"] #spec-facts { grid-template-columns: 1fr 1fr; }
+}
+/* The span is a date range. It takes its own row until four columns can hold it
+   without running into the next label. */
+@media (max-width: 1160px) {
+  html[data-theme="kineticarc"] #spec-facts .spec-row:first-child { grid-column: 1 / -1; }
+  html[data-theme="kineticarc"] .spec-plate dd { white-space: normal; }
 }
 @media (max-width: 720px) {
   html[data-theme="kineticarc"] .top {

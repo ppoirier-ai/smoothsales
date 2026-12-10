@@ -190,6 +190,8 @@ def payload(cfg, now):
         s = json.loads(sf.read_text()); deals, changes = s["deals"], s["stage_changes"]
     else:
         deals, changes = sample(cfg, now)
+    if (cfg.get("branding") or {}).get("theme") == "kineticarc":
+        deals, changes = strip_emdash(deals), strip_emdash(changes)
     return {
         "schema_version": 1, "generated_at": iso(now), "sample": True, "source": "sample",
         "client": {"id": cfg["client_id"], "display_name": cfg["display_name"], "timezone": cfg["timezone"]},
