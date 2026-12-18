@@ -591,6 +591,8 @@ class RepoShapeTests(unittest.TestCase):
         token = "abcdef0123456789"
         path = builder.caddy_snippet("alpha", token)
         self.assertIn("forward_auth auth:8787", path)
+        self.assertIn("transport http {", path)
+        self.assertNotIn("\ttransport {", path)
         self.assertIn("header_up X-Auth-Org alpha", path)
         self.assertIn("header_up X-Forwarded-Host {http.request.host}", path)
         self.assertIn("handle /alpha/*", path)
@@ -599,6 +601,8 @@ class RepoShapeTests(unittest.TestCase):
         self.assertRegex(host, r"(?m)^sales\.alpha\.example \{$")
         self.assertIn("handle /auth/*", host)
         self.assertIn("forward_auth auth:8787", host)
+        self.assertIn("transport http {", host)
+        self.assertNotIn("\ttransport {", host)
         self.assertIn("header_up X-Auth-Org alpha", host)
         self.assertIn("rewrite * /webhook/ss/alpha/dashboard/%s" % token, host)
         self.assertIn("root * /srv/dashboard", host)
