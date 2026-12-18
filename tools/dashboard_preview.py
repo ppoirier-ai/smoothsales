@@ -34,6 +34,7 @@ def load_cfg(client):
     cfg = bw.strip_jsonc((ROOT / "clients" / client / "client.jsonc").read_text())
     D = cfg["dashboard"]
     D["layout"] = json.loads((ROOT / "clients" / client / D["layout_file"]).read_text())
+    bw.attach_node_messages(D["layout"], D.pop("messages", None))
     return cfg
 
 
@@ -148,7 +149,7 @@ def build(client, out, payload_file=None, now=None):
     if site.exists():
         shutil.rmtree(site)
     site.mkdir(parents=True)
-    for f in ("index.html", "app.js", "styles.css"):
+    for f in ("index.html", "app.js", "messages.js", "styles.css"):
         shutil.copy(ROOT / "dashboard" / f, site / f)
     pub = ROOT / "clients" / client / "public"
     if pub.is_dir():

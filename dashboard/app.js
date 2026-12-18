@@ -14,7 +14,11 @@
   const state = {
     payload: null, period: null, selection: null, sort: { key: null, dir: 'desc' }, query: '',
     lastFocus: null, session: null,
+    drawerTab: 'deals', messageId: null, messageMode: 'template',
   };
+
+  const Msg = globalThis.ssMessages;
+  if (!Msg) throw new Error('dashboard/messages.js must load before app.js');
 
   // ---------------------------------------------------------------- utils
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -439,10 +443,33 @@
     return g;
   }
 
+  function drawMessageMark(n, fg, parent) {
+    // 11px mark in the bottom-left corner. Top-right is the stuck badge, the
+    // right side is the deal count, and left-aligned labels sit above this corner.
+    const size = 11;
+    const x = n.x + 6;
+    const y = n.y + n.h - size - 4;
+    const g = svgEl('g', {
+      class: 'msg-mark',
+      transform: `translate(${x},${y})`,
+      fill: 'none',
+      stroke: fg,
+      'stroke-width': 1.25,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      opacity: 0.72,
+      'pointer-events': 'none',
+      'aria-hidden': 'true',
+    }, parent);
+    svgEl('rect', { x: 0.4, y: 1.5, width: 10.2, height: 7.6, rx: 1.25 }, g);
+    svgEl('path', { d: 'M0.9 2.2 L5.5 6.3 L10.1 2.2' }, g);
+  }
+
   function drawNode(n, parent) {
     const st = roleStyle(n.role);
     const stats = nodeStats(n);
-    const interactive = stats.kind !== 'none';
+    const messages = Msg.nodeMessages(n);
+    const interactive = stats.kind !== 'none' || messages.length > 0;
     const g = svgEl('g', { class: 'node' + (interactive ? '' : ' static'), 'data-id': n.id }, parent);
     if (interactive) { g.setAttribute('tabindex', '0'); g.setAttribute('role', 'button'); g.setAttribute('aria-label', nodeAria(n, stats)); }
     svgEl('rect', { x: n.x, y: n.y, width: n.w, height: n.h, rx: 12, class: 'box', fill: st.bg, stroke: st.border || st.bg, 'stroke-width': 1.2, filter: 'url(#soft-shadow)' }, g);
@@ -499,6 +526,7 @@
       t.textContent = String(stats.stuck);
       svgEl('title', {}, bg).textContent = `${stats.stuck} stuck (over ${stageCfg(n.metric.stage).stuck_after_days} days in stage)`;
     }
+    if (messages.length) drawMessageMark(n, st.fg, g);
     if (interactive) {
       g.addEventListener('pointerenter', (ev) => { if (ev.pointerType !== 'touch') showNodeTip(n, stats, g); });
       g.addEventListener('pointerleave', hideTip);
@@ -549,8 +577,11 @@
   // ---------------------------------------------------------------- tooltips
   function nodeName(n) { return (n.lines || []).join(' ').replace(/\s+/g, ' '); }
   function nodeAria(n, s) {
-    if (s.kind === 'stage') return `${nodeName(n)}: ${s.count} deals. Press Enter for the list.`;
-    return `${nodeName(n)}: ${s.count}. Press Enter for the list.`;
+    const nMsg = Msg.nodeMessages(n).length;
+    const tail = nMsg ? ` ${nMsg} message template${nMsg === 1 ? '' : 's'}.` : '';
+    if (s.kind === 'stage') return `${nodeName(n)}: ${s.count} deals. Press Enter for the list.${tail}`;
+    if (s.kind === 'none') return `${nodeName(n)}.${tail} Press Enter for details.`;
+    return `${nodeName(n)}: ${s.count}. Press Enter for the list.${tail}`;
   }
   function edgeAria(e, s) { return `${e.label || 'Transition'}: ${pct(s.rate)}, ${s.moved} deals. Press Enter for the list.`; }
 
@@ -582,7 +613,9 @@
       ]);
     }
     const note = (n.metric && n.metric.note) || '';
-    tip(`<h3>${esc(nodeName(n))}</h3>${s.kind === 'stage' ? '<p class="tt-sub">Current stage snapshot</p>' : ''}<dl>${body}</dl><p class="tt-foot">${note ? esc(note) + ' · ' : ''}Click to list deals</p>`, g);
+    const nMsg = Msg.nodeMessages(n).length;
+    const msgFoot = nMsg ? `<p class="tt-foot">${nMsg} message template${nMsg === 1 ? '' : 's'} — click to view</p>` : '';
+    tip(`<h3>${esc(nodeName(n))}</h3>${s.kind === 'stage' ? '<p class="tt-sub">Current stage snapshot</p>' : ''}<dl>${body}</dl><p class="tt-foot">${note ? esc(note) + ' · ' : ''}Click to list deals</p>${msgFoot}`, g);
   }
   function showEdgeTip(e, s, g) {
     const cur = cfg().currency || 'USD'; const pl = periodLabel().toLowerCase();
@@ -615,15 +648,36 @@
   function hideTip() { $('tooltip').hidden = true; }
 
   // ---------------------------------------------------------------- drawer
-  function openNode(n) { state.selection = { kind: 'node', id: n.id }; state.query = ''; state.sort = { key: null, dir: 'desc' }; openDrawer(); }
-  function openEdge(e) { state.selection = { kind: 'edge', id: e.id }; state.query = ''; state.sort = { key: 'date', dir: 'desc' }; openDrawer(); }
+  function openNode(n) {
+    state.selection = { kind: 'node', id: n.id };
+    state.query = '';
+    state.sort = { key: null, dir: 'desc' };
+    const messages = Msg.nodeMessages(n);
+    const deals = (nodeStats(n).deals || []).length;
+    state.drawerTab = messages.length && deals === 0 ? 'messages' : 'deals';
+    state.messageId = messages.length ? messages[0].id : null;
+    state.messageMode = 'template';
+    openDrawer();
+  }
+  function openEdge(e) {
+    state.selection = { kind: 'edge', id: e.id };
+    state.query = '';
+    state.sort = { key: 'date', dir: 'desc' };
+    state.drawerTab = 'deals';
+    state.messageId = null;
+    state.messageMode = 'template';
+    openDrawer();
+  }
 
   function openDrawer() {
     hideTip();
     state.lastFocus = document.activeElement;
     $('drawer').hidden = false; $('scrim').hidden = false;
     renderDrawer(); markSelection();
-    setTimeout(() => $('drawer-search').focus(), 30);
+    setTimeout(() => {
+      if (state.drawerTab === 'messages' && !$('drawer-tabs').hidden) $('tab-messages').focus();
+      else $('drawer-search').focus();
+    }, 30);
   }
   function closeDrawer() {
     $('drawer').hidden = true; $('scrim').hidden = true;
@@ -644,8 +698,12 @@
     const sel = state.selection; if (!sel) return;
     const cur = cfg().currency || 'USD'; const pl = periodLabel();
     let title, eyebrow, sub = '', statsHtml = '', columns, rowsData;
+    let messages = [];
+    let dealCount = 0;
     if (sel.kind === 'node') {
       const n = findNode(sel.id); const s = nodeStats(n);
+      messages = Msg.nodeMessages(n);
+      dealCount = (s.deals || []).length;
       title = nodeName(n);
       if (s.kind === 'stage') {
         eyebrow = 'Stage';
@@ -676,6 +734,214 @@
     $('drawer-sub').textContent = sub;
     $('drawer-stats').innerHTML = statsHtml;
     renderTable(columns, rowsData);
+    syncDrawerTabs(dealCount, messages);
+    if (messages.length && state.drawerTab === 'messages') renderMessagePanel(messages);
+  }
+
+  function setTabState(btn, on) {
+    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    btn.tabIndex = on ? 0 : -1;
+  }
+
+  function syncDrawerTabs(dealCount, messages) {
+    const tabs = $('drawer-tabs');
+    const dealsPanel = $('panel-deals');
+    const msgPanel = $('panel-messages');
+    const show = messages.length > 0;
+    tabs.hidden = !show;
+    if (!show) {
+      state.drawerTab = 'deals';
+      dealsPanel.hidden = false;
+      msgPanel.hidden = true;
+      dealsPanel.removeAttribute('role');
+      dealsPanel.removeAttribute('aria-labelledby');
+      return;
+    }
+    dealsPanel.setAttribute('role', 'tabpanel');
+    dealsPanel.setAttribute('aria-labelledby', 'tab-deals');
+    $('tab-deals').textContent = 'Deals (' + dealCount + ')';
+    $('tab-messages').textContent = 'Messages (' + messages.length + ')';
+    if (!messages.some((m) => m.id === state.messageId)) {
+      state.messageId = messages[0].id;
+      state.messageMode = 'template';
+    }
+    const dealsOn = state.drawerTab !== 'messages';
+    setTabState($('tab-deals'), dealsOn);
+    setTabState($('tab-messages'), !dealsOn);
+    dealsPanel.hidden = !dealsOn;
+    msgPanel.hidden = dealsOn;
+    if (dealsOn) $('msg-scroll').replaceChildren();
+  }
+
+  function renderMessagePanel(messages) {
+    const pills = $('msg-pills');
+    const scroll = $('msg-scroll');
+    const multi = messages.length > 1;
+    pills.hidden = !multi;
+    pills.replaceChildren();
+    if (multi) {
+      messages.forEach((m, i) => {
+        const on = m.id === state.messageId;
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.setAttribute('role', 'tab');
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+        b.tabIndex = on ? 0 : -1;
+        b.dataset.msgId = m.id;
+        b.id = 'msg-tab-' + i;
+        b.setAttribute('aria-controls', 'msg-card');
+        b.textContent = m.label || m.id;
+        b.title = m.label || m.id;
+        b.addEventListener('click', () => {
+          if (state.messageId !== m.id) state.messageMode = 'template';
+          state.messageId = m.id;
+          renderDrawer();
+          const again = $('msg-pills').querySelector('[data-msg-id="' + CSS.escape(m.id) + '"]');
+          if (again) again.focus();
+        });
+        pills.appendChild(b);
+      });
+    }
+    const message = messages.find((m) => m.id === state.messageId) || messages[0];
+    const index = Math.max(0, messages.findIndex((m) => m.id === message.id));
+    scroll.replaceChildren(renderMessageCard(message, multi ? 'msg-tab-' + index : ''));
+  }
+
+  function renderMessageCard(message, labelledBy) {
+    const samples = Msg.sampleMap(message);
+    const mode = state.messageMode === 'example' && Msg.canPreview(message) ? 'example' : 'template';
+    const card = document.createElement('article');
+    card.className = 'msg-card';
+    card.id = 'msg-card';
+    if (labelledBy) {
+      card.setAttribute('role', 'tabpanel');
+      card.setAttribute('aria-labelledby', labelledBy);
+    }
+
+    const top = document.createElement('div');
+    top.className = 'msg-card-top';
+    const meta = document.createElement('div');
+    meta.className = 'msg-meta';
+    const badge = document.createElement('span');
+    const channel = String(message.channel || '');
+    badge.className = 'ch-badge' + (Msg.CHANNELS.indexOf(channel) >= 0 ? ' ' + channel : '');
+    badge.textContent = Msg.CHANNEL_LABEL[channel] || channel || 'Message';
+    const label = document.createElement('h3');
+    label.className = 'msg-label';
+    label.textContent = message.label || message.id || 'Message';
+    const trigger = document.createElement('p');
+    trigger.className = 'msg-trigger';
+    trigger.textContent = message.trigger || '';
+    meta.append(badge, label, trigger);
+    top.appendChild(meta);
+    card.appendChild(top);
+
+    if (message.subject) {
+      const subject = document.createElement('div');
+      subject.className = 'msg-subject';
+      const k = document.createElement('span');
+      k.className = 'k';
+      k.textContent = 'Subject';
+      const line = document.createElement('div');
+      Msg.mountInline(line, message.subject, samples, mode);
+      subject.append(k, line);
+      card.appendChild(subject);
+    }
+
+    const body = document.createElement('div');
+    body.className = 'msg-body';
+    Msg.mountBody(body, message.body || '', samples, mode);
+    card.appendChild(body);
+
+    if (message.notes) {
+      const notes = document.createElement('p');
+      notes.className = 'msg-notes';
+      notes.textContent = message.notes;
+      card.appendChild(notes);
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'msg-actions';
+    if (Msg.canPreview(message)) {
+      const group = document.createElement('div');
+      group.className = 'mode-toggle';
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', 'Preview');
+      for (const [id, label] of [['template', 'Template'], ['example', 'Example']]) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.dataset.mode = id;
+        b.textContent = label;
+        b.setAttribute('aria-pressed', mode === id ? 'true' : 'false');
+        b.addEventListener('click', () => {
+          state.messageMode = id;
+          renderDrawer();
+          const again = $('msg-card') && $('msg-card').querySelector('[data-mode="' + id + '"]');
+          if (again) again.focus();
+        });
+        group.appendChild(b);
+      }
+      actions.appendChild(group);
+    }
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'msg-copy';
+    copy.textContent = 'Copy';
+    copy.setAttribute('aria-live', 'polite');
+    copy.addEventListener('click', () => copyMessage(message, mode, copy));
+    actions.appendChild(copy);
+    card.appendChild(actions);
+    return card;
+  }
+
+  async function copyMessage(message, mode, button) {
+    const text = Msg.copyPayload(message, mode);
+    let ok = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch (e) { ok = false; }
+    if (!ok) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand('copy');
+        ta.remove();
+      } catch (e) { ok = false; }
+    }
+    button.textContent = ok ? 'Copied' : 'Copy failed';
+    button.classList.toggle('is-copied', ok);
+    setTimeout(() => {
+      if (!button.isConnected) return;
+      button.textContent = 'Copy';
+      button.classList.remove('is-copied');
+    }, 1600);
+  }
+
+  function onTabListKey(e) {
+    const tabs = [...e.currentTarget.querySelectorAll('[role="tab"]')].filter((el) => !el.closest('[hidden]'));
+    const i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    let next = null;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = tabs[(i + 1) % tabs.length];
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = tabs[(i - 1 + tabs.length) % tabs.length];
+    else if (e.key === 'Home') next = tabs[0];
+    else if (e.key === 'End') next = tabs[tabs.length - 1];
+    if (!next) return;
+    e.preventDefault();
+    next.focus();
+    next.click();
+  }
+
+  function drawerFocusables() {
+    return [...$('drawer').querySelectorAll('button, input, a[href], select, textarea')].filter((el) => !el.disabled && !el.closest('[hidden]'));
   }
   function statBlocks(items) {
     return items.map(([k, v]) => `<div class="stat"><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join('');
@@ -895,6 +1161,10 @@
     $('drawer-close').addEventListener('click', closeDrawer);
     $('scrim').addEventListener('click', closeDrawer);
     $('drawer-search').addEventListener('input', (e) => { state.query = e.target.value; renderDrawer(); });
+    $('tab-deals').addEventListener('click', () => { state.drawerTab = 'deals'; renderDrawer(); });
+    $('tab-messages').addEventListener('click', () => { state.drawerTab = 'messages'; renderDrawer(); });
+    $('drawer-tabs').addEventListener('keydown', onTabListKey);
+    $('msg-pills').addEventListener('keydown', onTabListKey);
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         if (!$('team-drawer').hidden) { closeTeam(); hideTip(); return; }
@@ -902,15 +1172,16 @@
         hideTip();
       }
       if (e.key === 'Tab' && !$('drawer').hidden) {
-        const f = $('drawer').querySelectorAll('button, input, a[href]');
+        const f = drawerFocusables();
         const first = f[0], last = f[f.length - 1];
+        if (!first) return;
         if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
         else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
       }
     });
     window.addEventListener('resize', () => { fitChart(); hideTip(); });
     $('chart-scroll').addEventListener('scroll', hideTip);
-    window.ssDashboard = { state, setPeriod, openNode: (id) => openNode(findNode(id)), openEdge: (id) => openEdge(findEdge(id)), headline, nodeStats, edgeStats };
+    window.ssDashboard = { state, setPeriod, openNode: (id) => openNode(findNode(id)), openEdge: (id) => openEdge(findEdge(id)), headline, nodeStats, edgeStats, messages: Msg };
   }
   init();
 })();

@@ -6,8 +6,8 @@ The same files also serve at `/` on a client hostname (`dashboard.custom_domain`
 Sign-in calls are host-root (`/auth/me`, `/auth/logout`, `/auth/members`, `/auth/invite`), so they hit the auth service on either host.
 A 401 from `./api/data` sends the browser to `/auth/login` and does not fall through to `data.json`.
 
-- **Hover** a stage or arrow to see its tooltip (deals now, value, avg days in stage, stuck, entered/left; conversion and moved deals for arrows).
-- **Click** a stage or arrow to open the drill-down drawer: the list of deals, with search, sorting and a CRM link.
+- **Hover** a stage or arrow to see its tooltip (deals now, value, avg days in stage, stuck, entered/left; conversion and moved deals for arrows). A node with message templates adds one line, for example `2 message templates — click to view`.
+- **Click** a stage or arrow to open the drill-down drawer: the list of deals, with search, sorting and a CRM link. If that node has message templates, a **Deals | Messages** switch sits under the stats. Nodes with no templates keep the deal list only.
 - **Period selector** (top right): 30 days / 90 days / YTD by default. Sets `?period=<id>` in the URL.
 - `?data=<url>` loads a payload from another URL; `?source=static` skips the API and reads `./data.json`; `?source=api` requires `./api/data`.
 
@@ -56,7 +56,8 @@ HTTP server (`--serve`) rather than opening `index.html` directly.
     "layout": {                             // the flowchart drawing (clients/<id>/dashboard-layout.json)
       "canvas": { "width": 1560, "height": 944 },
       "nodes": [ { "id": "contacted", "role": "presale", "x": 320, "y": 182, "w": 260, "h": 50,
-                   "lines": ["Contacted"], "metric": { "type": "stage", "stage": "Contacted" } } ],
+                   "lines": ["Contacted"], "metric": { "type": "stage", "stage": "Contacted" },
+                   "messages": [ { "id": "touch-1-intro", "label": "Touch 1 — Intro email", "channel": "email", "trigger": "Day 0", "subject": "Hello {{first_name}}", "body": "Hi {{first_name}}", "sample_values": { "first_name": "Jordan" } } ] } ],
       "edges": [ { "id": "lead__contacted", "points": [[390, 158], [450, 182]], "type": "happy",
                    "label": "List-to-contacted rate", "label_box": [600, 161, 709, 178],
                    "metric": { "type": "transition", "from_stage": "...", "to_stage": "..." } } ],
@@ -77,6 +78,23 @@ HTTP server (`--serve`) rather than opening `index.html` directly.
   "unmapped_stages": []                      // CRM stages not in the client config
 }
 ```
+
+**Message templates.** Optional. Author them in `clients/<client_id>/client.jsonc` under `dashboard.messages`, keyed by layout node id. `tools/build_workflows.py render` and `tools/dashboard_preview.py` copy each array onto that node's `messages` and drop the side map, so workflow 07 (which already returns `dashboard.layout`) and static `data.json` expose the same shape. A node with at least one template gets a small envelope mark on the flowchart and a Messages tab in the drawer. The drawer does not render template strings as HTML.
+
+Each template object:
+
+| Field | Required | Meaning |
+|---|---|---|
+| `id` | yes | Stable id, unique within the node |
+| `label` | yes | Short name, for example `Touch 1 — Intro email` |
+| `channel` | yes | `email`, `linkedin`, `sms`, `calendar`, `call`, or `slack` |
+| `trigger` | yes | Short timing note, for example `Day 3 if no reply` |
+| `subject` | no | Email subject. Omit for channels that have none |
+| `body` | yes | Plain text. Blank lines start paragraphs. `{{variable}}` is a placeholder |
+| `sample_values` | no | Map of variable name → example string or number, used by the Example toggle |
+| `notes` | no | One coaching line under the body |
+
+The Example toggle also fills a few generic defaults (`first_name` → Jordan, `company` → Acme, `booking_link` → `https://example.com/book`, and similar) when `sample_values` omits that name. See `clients/example/client.jsonc`.
 
 **Metrics.** A node's `metric.type` is `stage` (current deals in that stage), `attribute` (deals whose field is one of
 `values`, e.g. lead source channels), `transitions` (deals that made any of a set of moves in the period) or `none`.

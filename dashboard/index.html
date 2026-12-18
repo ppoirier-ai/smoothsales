@@ -61,18 +61,28 @@
       </button>
     </div>
     <dl class="drawer-stats" id="drawer-stats"></dl>
-    <div class="drawer-tools">
-      <label class="search">
-        <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M13.2 13.2L17 17" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-        <input id="drawer-search" type="search" placeholder="Search name, owner, next step" autocomplete="off" aria-label="Search deals">
-      </label>
-      <span class="drawer-count" id="drawer-count" aria-live="polite"></span>
+    <div class="drawer-tabs" id="drawer-tabs" role="tablist" aria-label="Stage details" hidden>
+      <button type="button" id="tab-deals" role="tab" aria-selected="true" aria-controls="panel-deals" tabindex="0">Deals</button>
+      <button type="button" id="tab-messages" role="tab" aria-selected="false" aria-controls="panel-messages" tabindex="-1">Messages</button>
     </div>
-    <div class="table-wrap">
-      <table class="deals" id="drawer-table">
-        <thead></thead>
-        <tbody></tbody>
-      </table>
+    <div class="drawer-panel" id="panel-deals">
+      <div class="drawer-tools">
+        <label class="search">
+          <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M13.2 13.2L17 17" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <input id="drawer-search" type="search" placeholder="Search name, owner, next step" autocomplete="off" aria-label="Search deals">
+        </label>
+        <span class="drawer-count" id="drawer-count" aria-live="polite"></span>
+      </div>
+      <div class="table-wrap">
+        <table class="deals" id="drawer-table">
+          <thead></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="drawer-panel" id="panel-messages" role="tabpanel" aria-labelledby="tab-messages" hidden>
+      <div class="msg-pills" id="msg-pills" role="tablist" aria-label="Message templates" hidden></div>
+      <div class="msg-scroll" id="msg-scroll"></div>
     </div>
   </aside>
 
@@ -111,6 +121,7 @@
 
   <div class="state" id="state" role="status" aria-live="polite"></div>
 
+  <script src="./messages.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

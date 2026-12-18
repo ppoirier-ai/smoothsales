@@ -12,7 +12,7 @@ An open-source sales-process engine built on self-hosted [n8n](https://n8n.io). 
 - Eight per-client n8n workflows, generated from `workflows/templates/`: an append-only event logger, a Slack error handler, calendar booking into Discovery call, follow-up drafts and nurture, Meet transcript to a CRM note, nightly reconciliation, a CRM stage-change guard, and the dashboard data API. One extra instance-wide workflow (`workflows/08-magic-link-email.json`) sends dashboard sign-in links.
 - An idempotent Postgres log (`sql/001_event_log.sql`). A retried trigger with the same `(client_id, idempotency_key)` is a no-op.
 - The stage guard logs the change, checks the transition and required fields, and posts violations to Slack. It does not undo a human edit.
-- A flowchart KPI dashboard (`dashboard/`): hover a stage or arrow for counts, click for the deal list, and switch period (30 days, 90 days, YTD by default).
+- A flowchart KPI dashboard (`dashboard/`): hover a stage or arrow for counts, click for the deal list and any customer-facing message templates, and switch period (30 days, 90 days, YTD by default).
 - One Compose stack in `deploy/docker-compose.yml`: n8n, Postgres 16, a small magic-link auth service, and Caddy with automatic HTTPS. Postgres, n8n, and the auth service are not published on the host.
 
 ## Multiple clients
@@ -34,7 +34,7 @@ Only `clients/README.md` and `clients/example/` are tracked. Real client folders
 | `tools/validate.py` | Structural, token, secret and leak checks |
 | `sql/` | Event-log schema (`001_event_log.sql`) and per-client role script (`010_add_client.sql`) |
 | `deploy/` | Compose file (n8n + Postgres + Caddy), `.env.example`, `Caddyfile`, [DEPLOY.md](deploy/DEPLOY.md), backups |
-| `dashboard/` | Shared KPI page (`index.html`, `app.js`, `styles.css`) |
+| `dashboard/` | Shared KPI page (`index.html`, `app.js`, `messages.js`, `styles.css`) |
 | `clients/example/` | Fully commented sample client config |
 
 ## Deploy

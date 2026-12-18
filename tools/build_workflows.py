@@ -7,7 +7,8 @@
 2. `python3 tools/build_workflows.py render <client_id>`
    Reads clients/<client_id>/client.jsonc, strips comments, writes
    clients/<client_id>/client.json (the runtime config the workflows read, with the
-   dashboard layout file embedded), renders clients/<client_id>/workflows/*.json with
+   dashboard layout file embedded and optional dashboard.messages copied onto layout
+   nodes), renders clients/<client_id>/workflows/*.json with
    that client's tokens and writes clients/<client_id>/dashboard.caddy (forward_auth
    snippet for /<client_id>/) when a webhook token is configured. If
    dashboard.custom_domain is set, it also writes a hostname site block under
@@ -905,6 +906,86 @@ def caddy_host_snippet(client, token, domain, has_font=False):
         raise SystemExit("dashboard.custom_domain is required for a hostname site block")
     return HOST_TPL.format(domain=domain, cid=client, token=token, csp="" if has_font else CSP)
 
+MESSAGE_CHANNELS = ("email", "linkedin", "sms", "calendar", "call", "slack")
+_VAR_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*$")
+
+def _check_message(msg, where):
+    """Validate one dashboard message template. Raises SystemExit with a path-like where."""
+    if not isinstance(msg, dict):
+        raise SystemExit("%s: each message must be an object" % where)
+    for key in ("id", "label", "channel", "trigger", "body"):
+        val = msg.get(key)
+        if not isinstance(val, str) or not val.strip():
+            raise SystemExit("%s: %s must be a non-empty string" % (where, key))
+    if msg["channel"] not in MESSAGE_CHANNELS:
+        raise SystemExit("%s: channel must be one of %s" % (where, ", ".join(MESSAGE_CHANNELS)))
+    if "subject" in msg and msg["subject"] is not None and not isinstance(msg["subject"], str):
+        raise SystemExit("%s: subject must be a string" % where)
+    if "notes" in msg and msg["notes"] is not None and not isinstance(msg["notes"], str):
+        raise SystemExit("%s: notes must be a string" % where)
+    samples = msg.get("sample_values", None)
+    if samples is not None:
+        if not isinstance(samples, dict):
+            raise SystemExit("%s: sample_values must be an object" % where)
+        for k, v in samples.items():
+            if not isinstance(k, str) or not _VAR_NAME.match(k):
+                raise SystemExit("%s: sample_values key %r is not a {{variable}} name" % (where, k))
+            if isinstance(v, bool) or not isinstance(v, (str, int, float)):
+                raise SystemExit("%s: sample_values.%s must be a string or number" % (where, k))
+    return msg
+
+def _check_message_list(msgs, where):
+    if not isinstance(msgs, list):
+        raise SystemExit("%s must be an array" % where)
+    seen = set()
+    for i, msg in enumerate(msgs):
+        _check_message(msg, "%s[%d]" % (where, i))
+        if msg["id"] in seen:
+            raise SystemExit("%s: duplicate message id %r" % (where, msg["id"]))
+        seen.add(msg["id"])
+    return msgs
+
+def attach_node_messages(layout, messages_map):
+    """Copy dashboard.messages (keyed by layout node id) onto layout nodes.
+
+    A key in messages_map replaces that node's own messages array. Nodes omitted from the
+    map keep a messages array already stored on the layout node. An empty array clears it.
+    The dashboard payload returns these on dashboard.layout.nodes[].messages (workflow 07
+    already sends the layout through unchanged).
+    """
+    if not isinstance(layout, dict):
+        raise SystemExit("dashboard layout is missing")
+    nodes = layout.get("nodes") or []
+    if not isinstance(nodes, list):
+        raise SystemExit("dashboard layout nodes must be an array")
+    idset = set()
+    for n in nodes:
+        if not isinstance(n, dict) or not isinstance(n.get("id"), str) or not n["id"]:
+            raise SystemExit("layout node is missing id")
+        if n["id"] in idset:
+            raise SystemExit("duplicate layout node id %r" % n["id"])
+        idset.add(n["id"])
+    messages_map = messages_map or {}
+    if not isinstance(messages_map, dict):
+        raise SystemExit("dashboard.messages must be an object keyed by layout node id")
+    for nid, msgs in messages_map.items():
+        if nid not in idset:
+            raise SystemExit("dashboard.messages key %r is not a layout node id" % nid)
+        _check_message_list(msgs, "dashboard.messages[%s]" % nid)
+    for n in nodes:
+        if n["id"] in messages_map:
+            if messages_map[n["id"]]:
+                n["messages"] = messages_map[n["id"]]
+            else:
+                n.pop("messages", None)
+            continue
+        own = n.get("messages")
+        if not own:
+            n.pop("messages", None)
+            continue
+        _check_message_list(own, "layout node %s messages" % n["id"])
+    return layout
+
 def dashboard_snippets(client, cfg, cdir):
     """Embeds the layout file into client.json's dashboard block and writes the Caddy snippet. Returns the token."""
     D = cfg.get("dashboard")
@@ -920,6 +1001,8 @@ def dashboard_snippets(client, cfg, cdir):
     lf = cdir / D.get("layout_file", "dashboard-layout.json")
     if not lf.exists(): raise SystemExit("dashboard.layout_file not found: %s" % lf)
     D["layout"] = json.loads(lf.read_text())
+    # dashboard.messages is authoring-only. The page reads layout node "messages".
+    attach_node_messages(D["layout"], D.pop("messages", None))
     tok = str(D.get("webhook_path_token", ""))
     ok_tok = bool(tok) and "REPLACE_" not in tok
     generated = ROOT / "deploy" / "dashboards" / ("%s.caddy" % client)

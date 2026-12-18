@@ -96,6 +96,8 @@ On first start Postgres runs `initdb/00-init.sh`, which creates the `n8n` and `s
 
 Each client gets a dashboard at `https://<N8N_DOMAIN>/<client_id>/`. The same page can also live at a hostname you choose, such as `https://sales.example.com/`. All clients share `dashboard/` (mounted read-only at `/srv/dashboard`). Branding and data differ. Access is a magic-link session for that client only. Any email domain is allowed. There is no per-client password list.
 
+Optional customer-facing copy (emails, replies, and similar templates) lives in `client.jsonc` under `dashboard.messages`, keyed by flowchart node id. Re-render to copy those arrays onto the layout nodes inside `client.json`. Workflow 07 already returns the layout, so this is a config change: copy the folder to the server and let the dashboard cache expire. No workflow re-import. The page shows an envelope mark on those nodes and a Messages tab in the drill-down. Schema: `dashboard/README.md`.
+
 The n8n editor (`/`, `/rest/*`) and webhooks (`/webhook/*`, `/webhook-waiting/*`) are unchanged. `/webhook/ss/*/dashboard` stays 404, so the data webhook is only reached through the dashboard.
 
 ### Auth schema and the first owner
