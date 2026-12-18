@@ -222,3 +222,50 @@ table.deals a.crm:hover { text-decoration: underline; }
   table.deals .lbl-short { display: inline; }
 }
 .table-wrap { container-type: inline-size; }
+
+/* ---------- account / invites ---------- */
+.account { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.account-email {
+  max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12.5px; font-weight: 650;
+  color: color-mix(in srgb, var(--header-fg) 88%, transparent);
+}
+.ghost-btn {
+  border: 1px solid color-mix(in srgb, var(--header-fg) 30%, transparent);
+  background: transparent; color: var(--header-fg);
+  padding: 6px 10px; border-radius: 8px; font-size: 12.5px; font-weight: 650;
+  cursor: pointer; white-space: nowrap;
+}
+.ghost-btn:hover { background: color-mix(in srgb, var(--header-fg) 12%, transparent); }
+.ghost-btn:focus-visible { outline: 2px solid var(--header-fg); outline-offset: 2px; }
+.team-drawer { z-index: 80; }
+#team-scrim { z-index: 70; }
+.team-form {
+  display: grid; grid-template-columns: minmax(0, 1fr) 130px auto; gap: 8px; align-items: end;
+  padding: 0 24px 8px;
+}
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 650; color: var(--muted); }
+.field input, .field select {
+  height: 38px; border: 1px solid var(--line); border-radius: 10px; padding: 0 12px;
+  font: inherit; font-size: 14px; font-weight: 450; color: var(--ink); background: var(--paper);
+}
+.field input:focus, .field select:focus { outline: 2px solid color-mix(in srgb, var(--primary) 55%, transparent); border-color: var(--primary); }
+.btn {
+  height: 38px; border: 0; border-radius: 10px; padding: 0 14px;
+  background: var(--primary); color: var(--primary-contrast, #fff);
+  font: inherit; font-size: 14px; font-weight: 650; cursor: pointer;
+}
+.btn:hover { filter: brightness(1.05); }
+.btn:focus-visible, .btn:disabled { outline: 2px solid var(--primary); outline-offset: 2px; }
+.btn:disabled { opacity: .6; cursor: progress; }
+.form-note { margin: 0; padding: 4px 24px 12px; font-size: 13px; color: var(--muted); }
+.form-note.error { color: #991B1B; }
+.form-note.ok { color: #065F46; }
+.role-pill {
+  display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .04em;
+  text-transform: uppercase; color: var(--muted);
+}
+@media (max-width: 720px) {
+  .team-form { grid-template-columns: 1fr; }
+  .account-email { max-width: 120px; }
+}

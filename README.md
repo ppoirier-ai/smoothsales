@@ -3,23 +3,23 @@
 An open-source sales-process engine built on self-hosted [n8n](https://n8n.io). It keeps a B2B pipeline honest: the CRM (Attio) stays the single source of truth, n8n is the glue and the watchdog, and every event is written to an append-only Postgres log before anything acts on it.
 
 - **One instance, many clients.** Each client has its own config (`clients/<id>/client.jsonc`), its own n8n credentials, its own Postgres role (row-level security) and its own rendered workflows.
-- **Humans approve outbound.** Follow-ups are created as Gmail drafts. Nothing is sent automatically.
+- **Humans approve outbound.** Follow-ups are created as Gmail drafts. Sales email is not sent automatically. Sign-in links are the exception: one shared workflow sends those.
 - **Model-agnostic AI.** LLM steps call any OpenAI-compatible `/chat/completions` endpoint configured per client.
 - **No community nodes.** Attio and Apollo are called with the core HTTP Request node.
 
 ## Features
 
-- Eight n8n workflows, generated from `workflows/templates/`: an append-only event logger, a Slack error handler, calendar booking into Discovery call, follow-up drafts and nurture, Meet transcript to a CRM note, nightly reconciliation, a CRM stage-change guard, and the dashboard data API.
+- Eight per-client n8n workflows, generated from `workflows/templates/`: an append-only event logger, a Slack error handler, calendar booking into Discovery call, follow-up drafts and nurture, Meet transcript to a CRM note, nightly reconciliation, a CRM stage-change guard, and the dashboard data API. One extra instance-wide workflow (`workflows/08-magic-link-email.json`) sends dashboard sign-in links.
 - An idempotent Postgres log (`sql/001_event_log.sql`). A retried trigger with the same `(client_id, idempotency_key)` is a no-op.
 - The stage guard logs the change, checks the transition and required fields, and posts violations to Slack. It does not undo a human edit.
 - A flowchart KPI dashboard (`dashboard/`): hover a stage or arrow for counts, click for the deal list, and switch period (30 days, 90 days, YTD by default).
-- One Compose stack in `deploy/docker-compose.yml`: n8n, Postgres 16, and Caddy with automatic HTTPS. Postgres and n8n are not published on the host.
+- One Compose stack in `deploy/docker-compose.yml`: n8n, Postgres 16, a small magic-link auth service, and Caddy with automatic HTTPS. Postgres, n8n, and the auth service are not published on the host.
 
 ## Multiple clients
 
 One n8n instance serves every client. A client is a folder, `clients/<id>/`, made by copying `clients/example/` and editing `client.jsonc`. That folder is not committed.
 
-Each client gets its own config, its own n8n credentials, its own rendered workflows, a Postgres role `ss_<id>` that row-level security limits to that client's rows, and a dashboard at `https://<your-domain>/<id>/` with its own basic-auth logins. Workflows read only `/files/clients/<id>/client.json` and call only that client's credentials.
+Each client gets its own config, its own n8n credentials, its own rendered workflows, a Postgres role `ss_<id>` that row-level security limits to that client's rows, and a dashboard at `https://<your-domain>/<id>/` (or at `https://<custom-domain>/` when you set one). Access is a magic-link session for that client. Workflows read only `/files/clients/<id>/client.json` and call only that client's credentials.
 
 Only `clients/README.md` and `clients/example/` are tracked. Real client folders, the workflows `tools/build_workflows.py` writes for them, and the generated Caddy snippets stay on the machine that runs them. See [clients/README.md](clients/README.md).
 
@@ -160,28 +160,20 @@ Re-import all eight files under `clients/<client_id>/workflows/` so the nodes re
 
 ### Dashboard
 
-Each client is served at `https://<N8N_DOMAIN>/<client_id>/` from the same files in `dashboard/` (mounted read-only at `/srv/dashboard`). Branding and data differ per client. Access is HTTP basic auth for that client only.
+Each client is served at `https://<N8N_DOMAIN>/<client_id>/` from the same files in `dashboard/` (mounted read-only at `/srv/dashboard`). Branding and data differ per client. Access is a magic-link session for that client (any email domain). Optionally set `dashboard.custom_domain` (for example `sales.example.com`) so the same page is also served at `https://<custom-domain>/`. DNS, cookies, and link hosts are in [deploy/DEPLOY.md](deploy/DEPLOY.md).
 
-1. In `client.jsonc` → `dashboard`, set `webhook_path_token` (`openssl rand -hex 16`) and at least one `auth.users` entry. Store a bcrypt hash, never the password:
-
-   ```bash
-   docker run --rm caddy:2 caddy hash-password --plaintext 'your-password'
-   ```
-
-   Entries whose hash still contains `REPLACE_` are ignored.
-
-2. Render again. When the token and at least one real hash are set, `tools/build_workflows.py` writes `deploy/dashboards/<client_id>.caddy` and `clients/<client_id>/workflows/07-dashboard-data-api.json`. Import workflow 07 and activate it.
-
-3. If you rendered on another machine, copy `clients/<client_id>/` and `deploy/dashboards/<client_id>.caddy` to the server, then reload Caddy from `deploy/`:
+1. In `client.jsonc` → `dashboard`, set `webhook_path_token` (`openssl rand -hex 16`). Leave `custom_domain` null until the hostname points at this server. Do not set it to the n8n hostname.
+2. Render again. When the token is set, `tools/build_workflows.py` writes `deploy/dashboards/<client_id>.caddy`, `clients/<client_id>/workflows/07-dashboard-data-api.json`, and, if `custom_domain` is set, `deploy/dashboards/hosts/<client_id>.caddy`. Import workflow 07 and activate it. Import `workflows/08-magic-link-email.json` once for the instance (not per client) and seed the first owner with `deploy/seed_dashboard_owner.sh`.
+3. If you rendered on another machine, copy `clients/<client_id>/` and the generated snippets to the server, then reload Caddy from `deploy/`:
 
    ```bash
    docker compose exec caddy caddy validate --config /etc/caddy/Caddyfile
    docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
    ```
 
-Open `https://<N8N_DOMAIN>/<client_id>/` and sign in with the basic-auth user. The page calls `/<client_id>/api/data`. The generated snippet adds the path token and forwards that request to workflow 07, so the browser never sees the token. `deploy/Caddyfile` answers `/webhook/ss/<client_id>/dashboard` with 404. The snippet contains password hashes and the token; `deploy/dashboards/*` is gitignored except `deploy/dashboards/README.md`.
+Open `https://<N8N_DOMAIN>/<client_id>/` and request a sign-in link. The page calls `./api/data`. The generated snippet checks the session and adds the path token before forwarding to workflow 07, so the browser never sees the token. `deploy/Caddyfile` answers `/webhook/ss/<client_id>/dashboard` with 404. Snippets contain the token; `deploy/dashboards/*` is gitignored except the READMEs and `hosts/zz-empty.caddy`.
 
-To change or revoke a login, edit `dashboard.auth.users`, render again, copy the snippet, and reload Caddy.
+Owners and admins invite teammates from the dashboard. Members cannot. A session for one client is rejected on another client's path or hostname.
 
 ### Local dashboard preview
 
@@ -216,6 +208,6 @@ To remove a client, deactivate its workflows, delete its credentials in n8n, and
 
 API keys, OAuth tokens, database passwords, and `N8N_ENCRYPTION_KEY` live only in `deploy/.env` (mode 600, not committed) and in n8n's credential store. `client.jsonc` stores credential names and ids, not the secrets. `deploy/docker-compose.yml` sets `N8N_BLOCK_ENV_ACCESS_IN_NODE=true`, so a workflow cannot read those environment variables, and it mounts `clients/` read-only at `/files/clients`. Do not commit `.env`, `clients/<your_id>/`, `deploy/dashboards/*.caddy`, `credentials/`, or `secrets/`.
 
-Webhook path tokens and dashboard password hashes are written only into the gitignored client folder and the generated Caddy snippet. Treat them as secrets as well: they are not in git, and the dashboard token is added by Caddy rather than sent to the browser.
+Webhook path tokens are written only into the gitignored client folder and the generated Caddy snippets. Treat them as secrets as well: they are not in git, and the dashboard token is added by Caddy rather than sent to the browser. Do not commit real client emails; the owner seed takes the address as an argument.
 
 License: Apache-2.0 (see `LICENSE`).

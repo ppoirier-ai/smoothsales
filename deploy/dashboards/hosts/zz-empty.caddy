@@ -1,0 +1,2 @@
+# Placeholder so `import /etc/caddy/dashboards/hosts/*.caddy` matches before any client
+# has a custom domain. Generated host files in this directory are gitignored.

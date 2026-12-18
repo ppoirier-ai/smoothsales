@@ -10,6 +10,7 @@ services:
       POSTGRES_DB: postgres
       N8N_DB_USER: ${N8N_DB_USER}
       N8N_DB_PASSWORD: ${N8N_DB_PASSWORD}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-}
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./initdb:/docker-entrypoint-initdb.d:ro
@@ -60,10 +61,51 @@ services:
       - ../clients:/files/clients:ro           # each client's client.json; read-only
     networks: [internal, web]
 
+  # Magic-link sessions for /<client_id>/* and for each org custom domain. One process, no host ports.
+  # This VM is 4 GB and also runs n8n, Postgres, and Caddy, so keep the cap small.
+  auth:
+    build:
+      context: ../auth
+    restart: unless-stopped
+    mem_limit: 128m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${AUTH_DB_USER:-ss_auth}
+      PGPASSWORD: ${AUTH_DB_PASSWORD:-}
+      PGDATABASE: sales_ops
+      PUBLIC_BASE_URL: https://${N8N_DOMAIN}
+      # auto: link host follows the request (n8n path or the org custom domain). custom | base override that.
+      MAGIC_LINK_ORIGIN: ${MAGIC_LINK_ORIGIN:-auto}
+      PORT: "8787"
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      MAGIC_LINK_TTL_SECONDS: ${MAGIC_LINK_TTL_SECONDS:-900}
+      SESSION_TTL_SECONDS: ${SESSION_TTL_SECONDS:-1209600}
+      MAILER_PROVIDER: ${MAILER_PROVIDER:-n8n_webhook}
+      MAILER_WEBHOOK_URL: ${MAILER_WEBHOOK_URL:-}
+      MAILER_WEBHOOK_TOKEN: ${MAILER_WEBHOOK_TOKEN:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_TLS: ${SMTP_TLS:-starttls}
+      MAIL_FROM: ${MAIL_FROM:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    networks: [internal, web]
+
   caddy:
     image: caddy:2
     restart: unless-stopped
-    depends_on: [n8n]
+    depends_on: [n8n, auth]
     ports:
       - "80:80"
       - "443:443"

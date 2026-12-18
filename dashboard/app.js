@@ -1,6 +1,9 @@
 /* smoothsales KPI dashboard (static single-page app, no build step).
- * Data: one JSON payload (schema_version 1) from ./api/data (n8n workflow 07, behind Caddy auth)
- * or ./data.json (static mode). ?data=<url> overrides. See dashboard/README.md. */
+ * Data: one JSON payload (schema_version 1) from ./api/data (n8n workflow 07, behind the session)
+ * or ./data.json (static mode). ?data=<url> overrides. See dashboard/README.md.
+ * Session UI calls /auth/me, /auth/logout, /auth/members, and /auth/invite on the same host.
+ * Those paths are host-root (not under /<client_id>/), so this file works at
+ * https://<custom-domain>/ and at https://<n8n-host>/<client_id>/. Data stays ./api/data. */
 (function () {
   'use strict';
 
@@ -10,7 +13,7 @@
 
   const state = {
     payload: null, period: null, selection: null, sort: { key: null, dir: 'desc' }, query: '',
-    lastFocus: null,
+    lastFocus: null, session: null,
   };
 
   // ---------------------------------------------------------------- utils
@@ -75,8 +78,18 @@
     if (last && /\.[a-z]+$/i.test(last)) parts.pop();
     return parts[parts.length - 1] || null;
   }
+  // Host-root. Do not prefix with the client slug: /auth/* is served on the n8n host and on a custom domain.
+  function authPath(suffix) {
+    return '/auth/' + String(suffix || '').replace(/^\/+/, '');
+  }
   async function fetchJSON(url) {
     const r = await fetch(url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+    if (r.status === 401) {
+      const err = new Error('Sign-in required');
+      err.code = 'unauthorized';
+      location.replace(authPath('login') + '?next=' + encodeURIComponent(location.pathname + location.search));
+      throw err;
+    }
     if (!r.ok) throw new Error(url + ' → HTTP ' + r.status);
     const ct = r.headers.get('content-type') || '';
     if (!ct.includes('json')) throw new Error(url + ' → not JSON');
@@ -88,7 +101,10 @@
     const mode = q.get('source') || 'auto';
     const errors = [];
     if (mode !== 'static') {
-      try { return await fetchJSON('./api/data'); } catch (e) { errors.push(e.message); if (mode === 'api') throw e; }
+      try { return await fetchJSON('./api/data'); } catch (e) {
+        if (e.code === 'unauthorized') throw e;
+        errors.push(e.message); if (mode === 'api') throw e;
+      }
     }
     try { return await fetchJSON('./data.json'); } catch (e) { errors.push(e.message); }
     throw new Error('Could not load dashboard data. ' + errors.join(' · '));
@@ -759,15 +775,117 @@
     $('foot').innerHTML = `<span>Conversion on an arrow = deals that made that move ÷ deals that left the source stage, in the selected period. Stage counts are current.</span><span>Updated ${esc(when)} · ${esc(src)}${esc(unmapped)}${esc(stale)}</span>`;
   }
 
+  // ---------------------------------------------------------------- session / team
+  function setNote(text, kind) {
+    const note = $('invite-note');
+    note.hidden = !text;
+    note.className = 'form-note' + (kind ? ' ' + kind : '');
+    note.textContent = text || '';
+  }
+  async function loadSession() {
+    try {
+      const r = await fetch(authPath('me'), { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+      if (!r.ok) return;
+      const me = await r.json();
+      state.session = me;
+      const email = $('account-email');
+      email.textContent = me.email || '';
+      email.title = (me.email || '') + (me.role ? ' · ' + me.role : '');
+      $('account').hidden = false;
+      const canInvite = me.role === 'owner' || me.role === 'admin';
+      $('invite-open').hidden = !canInvite;
+      $('invite-form').hidden = !canInvite;
+      if (me.org && me.org.name) $('team-sub').textContent = 'People who can open ' + me.org.name + '.';
+    } catch (e) { /* static preview has no auth service */ }
+  }
+  async function signOut() {
+    try {
+      await fetch(authPath('logout'), { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' } });
+    } catch (e) { /* still leave the page */ }
+    location.href = authPath('login') + '?next=' + encodeURIComponent(location.pathname + location.search);
+  }
+  function openTeam() {
+    if ($('drawer') && !$('drawer').hidden) closeDrawer();
+    hideTip();
+    $('team-drawer').hidden = false;
+    $('team-scrim').hidden = false;
+    setNote('');
+    loadMembers();
+    const email = $('invite-email');
+    if (email && !email.hidden) setTimeout(() => email.focus(), 30);
+  }
+  function closeTeam() {
+    $('team-drawer').hidden = true;
+    $('team-scrim').hidden = true;
+  }
+  async function loadMembers() {
+    const tbody = $('team-table').querySelector('tbody');
+    tbody.innerHTML = '<tr><td colspan="2" class="empty">Loading…</td></tr>';
+    try {
+      const r = await fetch(authPath('members'), { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+      const data = r.ok ? await r.json() : null;
+      if (!r.ok) {
+        tbody.innerHTML = '<tr><td colspan="2" class="empty">Only owners and admins can view teammates.</td></tr>';
+        return;
+      }
+      const rows = (data && data.members) || [];
+      tbody.innerHTML = rows.length ? rows.map((m) =>
+        '<tr><td class="name">' + esc(m.email) + '</td><td><span class="role-pill">' + esc(m.role) + '</span></td></tr>'
+      ).join('') : '<tr><td colspan="2" class="empty">No teammates yet.</td></tr>';
+    } catch (e) {
+      tbody.innerHTML = '<tr><td colspan="2" class="empty">Could not load teammates.</td></tr>';
+    }
+  }
+  async function sendInvite(event) {
+    event.preventDefault();
+    const button = $('invite-send');
+    const email = $('invite-email').value;
+    const role = $('invite-role').value;
+    button.disabled = true;
+    setNote('Sending…');
+    try {
+      const r = await fetch(authPath('invite'), {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ email: email, role: role }),
+      });
+      let data = {};
+      try { data = await r.json(); } catch (err) { data = {}; }
+      if (!r.ok) {
+        setNote(data.message || 'Could not send the invite.', 'error');
+        return;
+      }
+      setNote('Invite sent to ' + (data.email || email) + '.', 'ok');
+      $('invite-email').value = '';
+      loadMembers();
+    } catch (e) {
+      setNote('Could not send the invite.', 'error');
+    } finally {
+      button.disabled = false;
+    }
+  }
+  function bindAccount() {
+    $('sign-out').addEventListener('click', signOut);
+    $('invite-open').addEventListener('click', openTeam);
+    $('team-close').addEventListener('click', closeTeam);
+    $('team-scrim').addEventListener('click', closeTeam);
+    $('invite-form').addEventListener('submit', sendInvite);
+  }
+
   // ---------------------------------------------------------------- init
   function showState(msg) { const s = $('state'); s.textContent = msg; s.classList.add('show'); }
   function hideState() { $('state').classList.remove('show'); }
 
   async function init() {
+    bindAccount();
+    loadSession();
     showState('Loading dashboard…');
     try {
       state.payload = await loadPayload();
-    } catch (e) { showState(e.message); return; }
+    } catch (e) {
+      if (e.code === 'unauthorized') return;
+      showState(e.message); return;
+    }
     hideState();
     const periods = cfg().periods || [{ id: '30d' }, { id: '90d' }, { id: 'ytd' }];
     const qp = new URLSearchParams(location.search).get('period');
@@ -778,7 +896,11 @@
     $('scrim').addEventListener('click', closeDrawer);
     $('drawer-search').addEventListener('input', (e) => { state.query = e.target.value; renderDrawer(); });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { if (!$('drawer').hidden) closeDrawer(); hideTip(); }
+      if (e.key === 'Escape') {
+        if (!$('team-drawer').hidden) { closeTeam(); hideTip(); return; }
+        if (!$('drawer').hidden) closeDrawer();
+        hideTip();
+      }
       if (e.key === 'Tab' && !$('drawer').hidden) {
         const f = $('drawer').querySelectorAll('button, input, a[href]');
         const first = f[0], last = f[f.length - 1];

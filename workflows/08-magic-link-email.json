@@ -1,0 +1,102 @@
+{
+  "name": "smoothsales · 08 Magic link email",
+  "nodes": [
+    {
+      "id": "b1e7c0a2-6d44-5a18-9c31-0e5f7a2b8d01",
+      "name": "Magic link webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "c4a91e70-2b56-5d43-8f10-6a7e9c0d11ab",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ss/mailer/magic-link",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_AFTER_CREATING_HEADER_AUTH",
+          "name": "smoothsales · Magic link webhook"
+        }
+      },
+      "notes": "Instance-wide, not per client. Create a Header Auth credential whose value is the same secret as MAILER_WEBHOOK_TOKEN. Do not activate this workflow until that credential is attached. This is the only workflow that sends mail; sales follow-ups stay Gmail drafts."
+    },
+    {
+      "id": "d2f8e1b3-7e55-5b29-0d42-1f6a8b3c9e12",
+      "name": "Validate message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [260, 0],
+      "parameters": {
+        "jsCode": "// Accepts {to, subject, html, text} from the auth service. Rejects header injection.\nconst src = ($json.body && typeof $json.body === 'object') ? $json.body : $json;\nconst to = String(src.to || '');\nconst subject = String(src.subject || '');\nconst html = String(src.html || '');\nconst text = String(src.text || '');\nif (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(to) || /[\\r\\n]/.test(to)) {\n  throw new Error('invalid to');\n}\nif (!subject || subject.length > 200 || /[\\r\\n]/.test(subject)) {\n  throw new Error('invalid subject');\n}\nif (!html && !text) {\n  throw new Error('empty message');\n}\nreturn [{ json: { to, subject, html, text } }];"
+      }
+    },
+    {
+      "id": "e3a90f24-8f66-5c3a-1e53-207b9c4d0f23",
+      "name": "Send via Gmail",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [520, 0],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "html",
+        "message": "={{ $json.html || $json.text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_AFTER_CREATING_GMAIL_OAUTH",
+          "name": "smoothsales · Gmail (magic links)"
+        }
+      }
+    },
+    {
+      "id": "f4b01a35-9077-5d4b-2f64-318c0d5e1034",
+      "name": "Respond sent",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [780, 0],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true } }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Magic link webhook": {
+      "main": [[{ "node": "Validate message", "type": "main", "index": 0 }]]
+    },
+    "Validate message": {
+      "main": [[{ "node": "Send via Gmail", "type": "main", "index": 0 }]]
+    },
+    "Send via Gmail": {
+      "main": [[{ "node": "Respond sent", "type": "main", "index": 0 }]]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "smoothsales": {
+      "template": "08-magic-link-email.json",
+      "description": "Instance-wide sender for dashboard magic links. Import once. Not rendered per client."
+    }
+  },
+  "tags": []
+}

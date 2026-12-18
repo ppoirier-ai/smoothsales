@@ -32,9 +32,13 @@ clients/*
 clients/example/client.json
 clients/example/workflows/
 
-# --- generated Caddy snippets for dashboards (contain password hashes + webhook token) ---
+# --- generated Caddy snippets for dashboards (contain the dashboard webhook token) ---
 deploy/dashboards/*
 !deploy/dashboards/README.md
+!deploy/dashboards/hosts/
+deploy/dashboards/hosts/*
+!deploy/dashboards/hosts/README.md
+!deploy/dashboards/hosts/zz-empty.caddy
 
 # --- generated local dashboard previews ---
 dashboard-preview/
