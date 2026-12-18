@@ -16,3 +16,5 @@ Add a client:
 3. Follow "Add a client" in `deploy/DEPLOY.md` (database role, credentials, import, IDs, re-render, activate).
 
 Secrets never go in these files. API keys and OAuth tokens live only in n8n's encrypted credential store; `client.jsonc` names the credentials.
+
+`dashboard.messages` in `client.jsonc` is optional copy for the dashboard Messages tab (emails and other customer-facing templates). It is not sent automatically. See `dashboard/README.md`.

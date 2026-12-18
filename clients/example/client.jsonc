@@ -502,6 +502,7 @@
   },
 
   // ---- Approved email copy the LLM must stay within. {{placeholders}} are filled from CRM data.
+  // The dashboard Messages tab reads a separate optional set: dashboard.messages (below).
   "email_templates": {
     "language": "en",
     "sender_name": "REPLACE_WITH_SENDER_FIRST_NAME",
@@ -609,6 +610,125 @@
     // The stage graph (boxes, arrows, which stage/transition each one counts). A JSON file next to this one; render embeds it.
     // Every metric.stage / from_stage / to_stage must be a title in "stages" above (tools/validate.py checks this).
     "layout_file": "dashboard-layout.json",
+    // Optional customer-facing templates, keyed by a node "id" in the layout file. Render copies each array onto
+    // that node's "messages" inside client.json; the dashboard reads it from the data payload's layout. Omit a node
+    // (or use []) when that step has no outbound copy. Nothing here is sent automatically.
+    // channel: "email" | "linkedin" | "sms" | "calendar" | "call" | "slack"
+    // {{variable}} placeholders are highlighted in the drawer. sample_values fills the Example preview.
+    "messages": {
+      "ch_out": [
+        {
+          "id": "cold-note",
+          "label": "Cold note",
+          "channel": "linkedin",
+          "trigger": "Manual first touch from founder outbound, before the deal is marked Contacted",
+          "body": "Hi {{first_name}} — I work with operations teams on {{problem}}. Worth a short note on how Example Co approaches it at companies like {{company}}, or should I stay out of your inbox?",
+          "sample_values": {
+            "first_name": "Jordan",
+            "company": "Acme",
+            "problem": "manual handoffs between quoting and production"
+          },
+          "notes": "One question, no attachment. If they reply, log the deal as Contacted and continue with the email sequence."
+        }
+      ],
+      "contacted": [
+        {
+          "id": "touch-1-intro",
+          "label": "Touch 1 — Intro email",
+          "channel": "email",
+          "trigger": "Sent when a deal moves from Target list to Contacted",
+          "subject": "{{company}} and {{problem}}",
+          "body": "Hi {{first_name}},\n\nI noticed {{company}} and wanted to ask a direct question: is {{problem}} something your team is still handling by hand?\n\nIf it is, I can show how Example Co handles it in 20 minutes. You can pick a time here: {{booking_link}}\n\n{{sender_name}}\nExample Co",
+          "sample_values": {
+            "first_name": "Jordan",
+            "company": "Acme",
+            "problem": "manual handoffs between quoting and production",
+            "sender_name": "Alex",
+            "booking_link": "https://example.com/book"
+          },
+          "notes": "Keep it under 80 words. Do not add product claims, numbers, or customer names that are not in this template."
+        },
+        {
+          "id": "touch-2-bump",
+          "label": "Touch 2 — Bump",
+          "channel": "email",
+          "trigger": "Day 3 if no reply",
+          "subject": "Re: {{company}} and {{problem}}",
+          "body": "Hi {{first_name}},\n\nFollowing up in case this got buried. Even a one-line answer would help: is {{problem}} a real issue at {{company}}?\n\nIf it is, you can book 20 minutes here: {{booking_link}}\n\n{{sender_name}}",
+          "sample_values": {
+            "first_name": "Jordan",
+            "company": "Acme",
+            "problem": "manual handoffs between quoting and production",
+            "sender_name": "Alex",
+            "booking_link": "https://example.com/book"
+          },
+          "notes": "Same thread. Do not change the ask or the booking link."
+        },
+        {
+          "id": "objection-reply",
+          "label": "Objection reply",
+          "channel": "email",
+          "trigger": "Drafted when a reply says the timing is wrong",
+          "subject": "Re: {{company}} and {{problem}}",
+          "body": "Hi {{first_name}},\n\nTotally fair — timing matters.\n\nI will check back next quarter unless you would rather I close the loop now. If a 20-minute look would still be useful later, the same link works: {{booking_link}}\n\n{{sender_name}}",
+          "sample_values": {
+            "first_name": "Jordan",
+            "company": "Acme",
+            "problem": "manual handoffs between quoting and production",
+            "sender_name": "Alex",
+            "booking_link": "https://example.com/book"
+          },
+          "notes": "Acknowledge the objection first. Do not argue, and do not invent a discount."
+        }
+      ],
+      "discovery": [
+        {
+          "id": "post-call-recap",
+          "label": "Post-call recap",
+          "channel": "email",
+          "trigger": "Auto-drafted by workflow 04 after discovery call",
+          "subject": "Recap — {{company}} and next step",
+          "body": "Hi {{first_name}},\n\nThanks for the time today. Here is what I heard:\n\n- {{problem}} is the priority for this quarter\n- A short pilot is the right next step if the fit checks pass\n\nI will send a written outline by Friday. If I missed anything, reply to this note.\n\n{{sender_name}}\nExample Co",
+          "sample_values": {
+            "first_name": "Jordan",
+            "company": "Acme",
+            "problem": "manual handoffs between quoting and production",
+            "sender_name": "Alex"
+          },
+          "notes": "Use only facts from the call. If something was not discussed, write that in the CRM note instead of guessing."
+        },
+        {
+          "id": "discovery-hold",
+          "label": "Discovery hold",
+          "channel": "calendar",
+          "trigger": "Created when a booking is accepted",
+          "subject": "Discovery call — {{company}}",
+          "body": "20 minutes with {{sender_name}} at Example Co.\n\nWe will cover {{problem}} at {{company}} and whether a short pilot is worth it. No deck unless you ask for one.",
+          "sample_values": {
+            "sender_name": "Alex",
+            "company": "Acme",
+            "problem": "manual handoffs between quoting and production"
+          },
+          "notes": "Title the hold with the company name. Keep the description to the agenda above."
+        }
+      ],
+      "proposal": [
+        {
+          "id": "proposal-followup",
+          "label": "Proposal follow-up",
+          "channel": "email",
+          "trigger": "Day 3 after the proposal is sent, if no reply",
+          "subject": "Heads of terms for {{company}}",
+          "body": "Hi {{first_name}},\n\nChecking that the heads of terms landed. The outline covers scope, timing, and the pilot fee we discussed on the discovery call.\n\nIf you want a change before it goes to your team, reply with the line to edit and I will turn a revision the same day.\n\n{{sender_name}}\nExample Co",
+          "sample_values": {
+            "first_name": "Jordan",
+            "company": "Acme",
+            "sender_name": "Alex"
+          },
+          "notes": "Do not restate a price that is not already in the proposal. One follow-up, then wait."
+        }
+      ]
+    },
     // Random path segment of the data webhook: https://<n8n>/webhook/ss/<client_id>/dashboard/<token>. Treat like a password.
     // Generate with: openssl rand -hex 16. Caddy adds it for you, so browsers never see it.
     // Who may open the dashboard is not configured here. Access is a magic-link session for this

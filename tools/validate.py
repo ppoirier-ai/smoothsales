@@ -52,5 +52,28 @@ for f in files:
         if w in txt.lower(): errs.append("client name '%s' in public file %s" % (w, f.relative_to(ROOT)))
 print("files git would commit:", len(files))
 for f in files: print("  ", f.relative_to(ROOT))
+
+def check_example_messages():
+    """Example client must ship valid per-node message templates (no real client copy)."""
+    import importlib.util
+    path = ROOT / "tools" / "dashboard_preview.py"
+    spec = importlib.util.spec_from_file_location("dashboard_preview_validate", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    try:
+        cfg = mod.load_cfg("example")
+    except SystemExit as e:
+        errs.append("example messages: %s" % e)
+        return
+    nodes = cfg["dashboard"]["layout"]["nodes"]
+    by_id = {n["id"]: n for n in nodes}
+    for need in ("ch_out", "contacted", "discovery", "proposal"):
+        msgs = (by_id.get(need) or {}).get("messages") or []
+        if not msgs:
+            errs.append("example layout node %s is missing message templates" % need)
+    if "messages" in (cfg.get("dashboard") or {}):
+        errs.append("dashboard.messages should be merged onto layout nodes, not left as a side map")
+
+check_example_messages()
 if errs: print("\nFAIL\n" + "\n".join(errs)); sys.exit(1)
 print("\nALL CHECKS PASSED")
