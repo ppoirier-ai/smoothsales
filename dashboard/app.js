@@ -949,22 +949,22 @@
 
   function dealColumns() {
     return [
-      { key: 'name', label: 'Deal', type: 'text', w: '30%' },
+      { key: 'name', label: 'Deal', type: 'text', w: '26%' },
       { key: 'owner', label: 'Owner', type: 'text', w: '14%' },
-      { key: 'value', label: 'Value', type: 'num', cls: 'num', w: '13%' },
-      { key: 'days', label: 'Days in stage', short: 'Days', type: 'num', cls: 'num', w: '13%' },
-      { key: 'next_step', label: 'Next step', type: 'text', w: '23%' },
-      { key: 'crm', label: '', type: 'none', w: '7%' },
+      { key: 'value', label: 'Value', type: 'num', cls: 'num', w: '12%' },
+      { key: 'days', label: 'Days in stage', short: 'Days', type: 'num', cls: 'num', w: '16%' },
+      { key: 'next_step', label: 'Next step', type: 'text', w: '20%' },
+      { key: 'crm', label: '', type: 'none', w: '12%' },
     ];
   }
   function transitionColumns() {
     return [
-      { key: 'name', label: 'Deal', type: 'text', w: '30%' },
+      { key: 'name', label: 'Deal', type: 'text', w: '26%' },
       { key: 'owner', label: 'Owner', type: 'text', w: '14%' },
-      { key: 'value', label: 'Value', type: 'num', cls: 'num', w: '13%' },
-      { key: 'date', label: 'Moved on', type: 'date', w: '17%' },
-      { key: 'to', label: 'Now in', type: 'text', w: '19%' },
-      { key: 'crm', label: '', type: 'none', w: '7%' },
+      { key: 'value', label: 'Value', type: 'num', cls: 'num', w: '12%' },
+      { key: 'date', label: 'Moved on', type: 'date', w: '18%' },
+      { key: 'to', label: 'Now in', type: 'text', w: '18%' },
+      { key: 'crm', label: '', type: 'none', w: '12%' },
     ];
   }
   function dealRow(d) {
