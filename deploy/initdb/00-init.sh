@@ -9,3 +9,10 @@ CREATE DATABASE sales_ops OWNER ${POSTGRES_USER};
 REVOKE ALL ON DATABASE sales_ops FROM PUBLIC;
 SQL
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname sales_ops -f /smoothsales-sql/001_event_log.sql
+# Dashboard auth role + tables. Skip role creation when the password is unset;
+# sql/020 still applies and notices that grants were skipped.
+if [ -n "${AUTH_DB_PASSWORD:-}" ]; then
+  psql -q -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
+    -v pw="${AUTH_DB_PASSWORD}" -f /smoothsales-sql/021_auth_role.sql
+fi
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname sales_ops -f /smoothsales-sql/020_dashboard_auth.sql

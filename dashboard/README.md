@@ -1,7 +1,10 @@
 # KPI dashboard
 
 A flowchart-style sales KPI dashboard: one page (`index.html`, `app.js`, `styles.css`) shared by every client.
-Each client gets its own data, layout and branding from its config, and is served at `/<client_id>/`.
+Each client gets its own data, layout and branding from its config, and is served at `/<client_id>/` on the n8n host.
+The same files also serve at `/` on a client hostname (`dashboard.custom_domain`). Data is always the relative URL `./api/data`.
+Sign-in calls are host-root (`/auth/me`, `/auth/logout`, `/auth/members`, `/auth/invite`), so they hit the auth service on either host.
+A 401 from `./api/data` sends the browser to `/auth/login` and does not fall through to `data.json`.
 
 - **Hover** a stage or arrow to see its tooltip (deals now, value, avg days in stage, stuck, entered/left; conversion and moved deals for arrows).
 - **Click** a stage or arrow to open the drill-down drawer: the list of deals, with search, sorting and a CRM link.

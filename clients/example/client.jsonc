@@ -611,15 +611,13 @@
     "layout_file": "dashboard-layout.json",
     // Random path segment of the data webhook: https://<n8n>/webhook/ss/<client_id>/dashboard/<token>. Treat like a password.
     // Generate with: openssl rand -hex 16. Caddy adds it for you, so browsers never see it.
+    // Who may open the dashboard is not configured here. Access is a magic-link session for this
+    // client_id (any email domain). Seed the first owner, then invite teammates from the dashboard.
     "webhook_path_token": "REPLACE_WITH_RANDOM_HEX_TOKEN",
-    // Basic-auth logins for https://<domain>/<client_id>/ . Hashes only, never passwords. Generate a hash with:
-    //   docker run --rm caddy:2 caddy hash-password --plaintext 'your-password'
-    // Entries still containing REPLACE_ are skipped; with none left, render writes no dashboard.caddy and the dashboard is not served.
-    "auth": {
-      "users": [
-      {"user": "analyst", "password_hash": "REPLACE_WITH_BCRYPT_HASH"}
-      ]
-    }
+    // Optional hostname that serves this dashboard at https://<custom_domain>/ (sales.example.com).
+    // Lowercase, no scheme, port, or path. Leave null until DNS points at this server.
+    // Do not set this to the n8n hostname. The /<client_id>/ path on the n8n host keeps working.
+    "custom_domain": null
   },
 
   // ---- n8n wiring. Fill IDs after importing 00 and 01 and creating credentials, then re-render.

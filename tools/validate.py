@@ -29,11 +29,12 @@ def check_wf(p):
     return len(names)
 forbid = []
 if "--forbid" in sys.argv: forbid = [x.lower() for x in sys.argv[sys.argv.index("--forbid") + 1].split(",")]
-for p in sorted((ROOT / "workflows" / "templates").glob("*.json")):
+for p in sorted((ROOT / "workflows").glob("*.json")) + sorted((ROOT / "workflows" / "templates").glob("*.json")):
     n = check_wf(p)
     bad = set(re.findall(r"__([A-Z][A-Z0-9_]+)__", p.read_text())) - KNOWN
     if bad: errs.append("%s: unknown tokens %s" % (p, bad))
-    print("template ok:" if not errs else "checked:", p.name, n, "nodes")
+    kind = "template" if p.parent.name == "templates" else "workflow"
+    print("%s ok:" % kind if not errs else "checked:", p.name, n, "nodes")
 for p in sorted((ROOT / "clients").glob("*/workflows/*.json")):
     check_wf(p)
     if "__" in re.sub(r"[a-z_]+__[a-z]", "", p.read_text()) and re.search(r"__[A-Z][A-Z0-9_]+__", p.read_text()):

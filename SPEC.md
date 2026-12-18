@@ -138,6 +138,7 @@ All prompts tell the model to use only provided facts and return JSON. Any provi
 
 - n8n only behind Caddy (automatic Let's Encrypt HTTPS, HSTS). n8n and Postgres are not published on host ports; Postgres is on an internal-only Docker network.
 - n8n owner account created immediately after first start (the first visitor becomes owner). Optional Caddy `basic_auth` on the editor, with `/webhook/*` left open; `/webhook-test/*` is blocked publicly.
+- Dashboard access is a magic-link session scoped to one organization (any email domain). The same page is served at `/<client_id>/` and, when `organizations.custom_domain` is set, at `https://<custom_domain>/`. A session for one org is rejected on another org's path or hostname.
 - Secrets live only in n8n's credential store (encrypted with `N8N_ENCRYPTION_KEY`) and in the server's `deploy/.env` (mode 600). Neither is in git. Config files hold credential **names/IDs** only.
 - `N8N_BLOCK_ENV_ACCESS_IN_NODE=true`: workflows cannot read environment secrets. `N8N_COMMUNITY_PACKAGES_ENABLED=false`. File access restricted to `/files`; `clients/` is mounted read-only.
 - Attio webhooks use an unguessable per-client path token, and the payload is treated as a hint: the guard re-reads the deal from the Attio API, so a forged call can only cause a re-read and a log line. (Phase 2: verify Attio's webhook signature in a Code node.)
