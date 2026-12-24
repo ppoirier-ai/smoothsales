@@ -32,9 +32,9 @@ Only `clients/README.md` and `clients/example/` are tracked. Real client folders
 | `tools/build_workflows.py` | Regenerates templates; renders a client's workflows from its config |
 | `tools/dashboard_preview.py` | Local dashboard preview with sample data |
 | `tools/validate.py` | Structural, token, secret and leak checks |
-| `sql/` | Event-log schema (`001_event_log.sql`) and per-client role script (`010_add_client.sql`) |
+| `sql/` | Event-log schema (`001_event_log.sql`), per-client role script (`010_add_client.sql`), dashboard auth (`020`/`021`/`022`), and outreach ops (`030_dashboard_ops.sql`) |
 | `deploy/` | Compose file (n8n + Postgres + Caddy), `.env.example`, `Caddyfile`, [DEPLOY.md](deploy/DEPLOY.md), backups |
-| `dashboard/` | Shared KPI page (`index.html`, `app.js`, `messages.js`, `styles.css`) |
+| `dashboard/` | Shared KPI page (`index.html`, `app.js`, `messages.js`, `ops.js`, `styles.css`) |
 | `clients/example/` | Fully commented sample client config |
 
 ## Deploy

@@ -56,6 +56,9 @@ class MemoryStore:
         self.by_email = {}
         self.links = {}
         self.sessions = {}
+        self.templates = {}
+        self.node_settings = {}
+        self.ownership = {}
 
     def wait_until_ready(self):
         return None
@@ -181,6 +184,86 @@ class MemoryStore:
             row = self.sessions.get(token_hash)
             if row and row["revoked_at"] is None:
                 row["revoked_at"] = _as_utc(self._now())
+
+    def list_template_overrides(self, org_id):
+        with self._lock:
+            rows = [dict(v) for (oid, _, _), v in self.templates.items() if oid == org_id]
+        rows.sort(key=lambda r: (r["node_id"], r["touchpoint"] is None, r["touchpoint"] or 0, r["template_id"]))
+        return rows
+
+    def upsert_template_override(self, org_id, user_id, fields):
+        key = (org_id, fields["node_id"], fields["template_id"])
+        with self._lock:
+            if org_id not in self.orgs:
+                raise ValueError("unknown org")
+            row = dict(fields)
+            row["updated_by"] = user_id
+            row["updated_at"] = _as_utc(self._now())
+            self.templates[key] = row
+            return dict(row)
+
+    def delete_template_override(self, org_id, node_id, template_id):
+        with self._lock:
+            return self.templates.pop((org_id, node_id, template_id), None) is not None
+
+    def list_node_settings(self, org_id):
+        with self._lock:
+            return [dict(v) for (oid, _), v in self.node_settings.items() if oid == org_id]
+
+    def upsert_node_settings(self, org_id, user_id, fields):
+        key = (org_id, fields["node_id"])
+        with self._lock:
+            if org_id not in self.orgs:
+                raise ValueError("unknown org")
+            row = dict(fields)
+            row["updated_by"] = user_id
+            row["updated_at"] = _as_utc(self._now())
+            self.node_settings[key] = row
+            return dict(row)
+
+    def list_ownership(self, org_id):
+        with self._lock:
+            return [dict(v) for (oid, _), v in self.ownership.items() if oid == org_id]
+
+    def claim_lead(self, org_id, deal_id, user_id):
+        """Assign deal_id to user_id only when it is unassigned. Returns (row, claimed)."""
+        with self._lock:
+            if org_id not in self.orgs:
+                raise ValueError("unknown org")
+            user = self.users.get(user_id)
+            if not user or user.org_id != org_id:
+                raise ValueError("unknown user")
+            key = (org_id, deal_id)
+            row = self.ownership.get(key)
+            now = _as_utc(self._now())
+            if row and row["owner_user_id"]:
+                return dict(row), False
+            stored = {
+                "deal_id": deal_id,
+                "owner_user_id": user_id,
+                "claimed_at": now,
+                "updated_at": now,
+            }
+            self.ownership[key] = stored
+            return dict(stored), True
+
+    def assign_lead(self, org_id, deal_id, owner_user_id):
+        with self._lock:
+            if org_id not in self.orgs:
+                raise ValueError("unknown org")
+            if owner_user_id:
+                user = self.users.get(owner_user_id)
+                if not user or user.org_id != org_id:
+                    raise ValueError("unknown user")
+            now = _as_utc(self._now())
+            stored = {
+                "deal_id": deal_id,
+                "owner_user_id": owner_user_id,
+                "claimed_at": now if owner_user_id else None,
+                "updated_at": now,
+            }
+            self.ownership[(org_id, deal_id)] = stored
+            return dict(stored)
 
     def _assign_domain(self, org, domain):
         if org.custom_domain == domain:
@@ -449,6 +532,160 @@ class PostgresStore:
             )
         return self._with_conn(run)
 
+    def list_template_overrides(self, org_id):
+        def run(conn):
+            rows = conn.execute(
+                """
+                SELECT node_id, template_id, label, channel, trigger, touchpoint, day_offset,
+                       subject, body, notes, active, updated_by, updated_at
+                FROM org_template_overrides
+                WHERE org_id = %s
+                ORDER BY node_id, touchpoint NULLS LAST, template_id
+                """,
+                (org_id,),
+            ).fetchall()
+            return [_template_row(r) for r in rows]
+        return self._with_conn(run)
+
+    def upsert_template_override(self, org_id, user_id, fields):
+        def run(conn):
+            row = conn.execute(
+                """
+                INSERT INTO org_template_overrides (
+                  org_id, node_id, template_id, label, channel, trigger, touchpoint, day_offset,
+                  subject, body, notes, active, updated_by, updated_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now())
+                ON CONFLICT (org_id, node_id, template_id) DO UPDATE SET
+                  label = EXCLUDED.label,
+                  channel = EXCLUDED.channel,
+                  trigger = EXCLUDED.trigger,
+                  touchpoint = EXCLUDED.touchpoint,
+                  day_offset = EXCLUDED.day_offset,
+                  subject = EXCLUDED.subject,
+                  body = EXCLUDED.body,
+                  notes = EXCLUDED.notes,
+                  active = EXCLUDED.active,
+                  updated_by = EXCLUDED.updated_by,
+                  updated_at = now()
+                RETURNING node_id, template_id, label, channel, trigger, touchpoint, day_offset,
+                          subject, body, notes, active, updated_by, updated_at
+                """,
+                (
+                    org_id, fields["node_id"], fields["template_id"], fields["label"], fields["channel"],
+                    fields["trigger"], fields["touchpoint"], fields["day_offset"], fields["subject"],
+                    fields["body"], fields["notes"], fields["active"], user_id,
+                ),
+            ).fetchone()
+            return _template_row(row)
+        return self._with_conn(run)
+
+    def delete_template_override(self, org_id, node_id, template_id):
+        def run(conn):
+            cur = conn.execute(
+                """
+                DELETE FROM org_template_overrides
+                WHERE org_id = %s AND node_id = %s AND template_id = %s
+                """,
+                (org_id, node_id, template_id),
+            )
+            return cur.rowcount == 1
+        return self._with_conn(run)
+
+    def list_node_settings(self, org_id):
+        def run(conn):
+            rows = conn.execute(
+                """
+                SELECT node_id, handling, test_share_pct, live_dialing, updated_by, updated_at
+                FROM org_node_settings WHERE org_id = %s
+                """,
+                (org_id,),
+            ).fetchall()
+            return [_settings_row(r) for r in rows]
+        return self._with_conn(run)
+
+    def upsert_node_settings(self, org_id, user_id, fields):
+        def run(conn):
+            row = conn.execute(
+                """
+                INSERT INTO org_node_settings (
+                  org_id, node_id, handling, test_share_pct, live_dialing, updated_by, updated_at
+                ) VALUES (%s, %s, %s, %s, false, %s, now())
+                ON CONFLICT (org_id, node_id) DO UPDATE SET
+                  handling = EXCLUDED.handling,
+                  test_share_pct = EXCLUDED.test_share_pct,
+                  live_dialing = false,
+                  updated_by = EXCLUDED.updated_by,
+                  updated_at = now()
+                RETURNING node_id, handling, test_share_pct, live_dialing, updated_by, updated_at
+                """,
+                (org_id, fields["node_id"], fields["handling"], fields["test_share_pct"], user_id),
+            ).fetchone()
+            return _settings_row(row)
+        return self._with_conn(run)
+
+    def list_ownership(self, org_id):
+        def run(conn):
+            rows = conn.execute(
+                """
+                SELECT deal_id, owner_user_id, claimed_at, updated_at
+                FROM lead_ownership WHERE org_id = %s
+                """,
+                (org_id,),
+            ).fetchall()
+            return [_ownership_row(r) for r in rows]
+        return self._with_conn(run)
+
+    def claim_lead(self, org_id, deal_id, user_id):
+        def run(conn):
+            inserted = conn.execute(
+                """
+                INSERT INTO lead_ownership (org_id, deal_id, owner_user_id, claimed_at, updated_at)
+                VALUES (%s, %s, %s, now(), now())
+                ON CONFLICT (org_id, deal_id) DO UPDATE
+                  SET owner_user_id = EXCLUDED.owner_user_id,
+                      claimed_at = now(),
+                      updated_at = now()
+                  WHERE lead_ownership.owner_user_id IS NULL
+                RETURNING deal_id, owner_user_id, claimed_at, updated_at
+                """,
+                (org_id, deal_id, user_id),
+            ).fetchone()
+            if inserted:
+                return _ownership_row(inserted), True
+            current = conn.execute(
+                """
+                SELECT deal_id, owner_user_id, claimed_at, updated_at
+                FROM lead_ownership WHERE org_id = %s AND deal_id = %s
+                """,
+                (org_id, deal_id),
+            ).fetchone()
+            return _ownership_row(current) if current else None, False
+        return self._with_conn(run)
+
+    def assign_lead(self, org_id, deal_id, owner_user_id):
+        def run(conn):
+            if owner_user_id:
+                user = conn.execute(
+                    "SELECT id FROM users WHERE id = %s AND org_id = %s",
+                    (owner_user_id, org_id),
+                ).fetchone()
+                if not user:
+                    raise ValueError("unknown user")
+            row = conn.execute(
+                """
+                INSERT INTO lead_ownership (org_id, deal_id, owner_user_id, claimed_at, updated_at)
+                VALUES (%s, %s, %s, CASE WHEN %s::uuid IS NULL THEN NULL ELSE now() END, now())
+                ON CONFLICT (org_id, deal_id) DO UPDATE SET
+                  owner_user_id = EXCLUDED.owner_user_id,
+                  claimed_at = EXCLUDED.claimed_at,
+                  updated_at = now()
+                RETURNING deal_id, owner_user_id, claimed_at, updated_at
+                """,
+                (org_id, deal_id, owner_user_id, owner_user_id),
+            ).fetchone()
+            return _ownership_row(row)
+        return self._with_conn(run)
+
     def _connect(self):
         psycopg, dict_row = _driver()
         kwargs = dict(self._kwargs)
@@ -524,3 +761,47 @@ def _user(row):
         role=row["role"],
         created_at=_as_utc(row["created_at"]),
     )
+
+
+def _stamp(value):
+    value = _as_utc(value)
+    return value.strftime("%Y-%m-%dT%H:%M:%SZ") if value else None
+
+
+def _template_row(row):
+    return {
+        "node_id": row["node_id"],
+        "template_id": row["template_id"],
+        "label": row["label"],
+        "channel": row["channel"],
+        "trigger": row["trigger"],
+        "touchpoint": row["touchpoint"],
+        "day_offset": row["day_offset"],
+        "subject": row["subject"],
+        "body": row["body"],
+        "notes": row["notes"],
+        "active": bool(row["active"]),
+        "updated_by": str(row["updated_by"]) if row.get("updated_by") else None,
+        "updated_at": _stamp(row.get("updated_at")),
+    }
+
+
+def _settings_row(row):
+    return {
+        "node_id": row["node_id"],
+        "handling": row["handling"],
+        "test_share_pct": row["test_share_pct"],
+        "live_dialing": bool(row["live_dialing"]),
+        "updated_by": str(row["updated_by"]) if row.get("updated_by") else None,
+        "updated_at": _stamp(row.get("updated_at")),
+    }
+
+
+def _ownership_row(row):
+    owner = row.get("owner_user_id")
+    return {
+        "deal_id": row["deal_id"],
+        "owner_user_id": str(owner) if owner else None,
+        "claimed_at": _stamp(row.get("claimed_at")),
+        "updated_at": _stamp(row.get("updated_at")),
+    }

@@ -17,6 +17,16 @@ from auth.ids import (
     slug_from_next,
 )
 from auth.mailer import MailerError
+from auth.ops import (
+    OpsError,
+    can_edit_config,
+    parse_deal_ids,
+    parse_node_settings,
+    parse_template,
+    require_deal_id,
+    require_node_id,
+    require_template_id,
+)
 from auth.pages import login_page, message_page
 from auth.rate_limit import RateLimiter
 from auth.store import OwnerLocked
@@ -105,7 +115,23 @@ class App:
             return self.members(request)
         if path == "/auth/invite" and method == "POST":
             return self.invite(request)
-        if path in {"/auth/login", "/auth/verify", "/auth/logout", "/auth/me", "/auth/members", "/auth/invite"}:
+        if path == "/auth/ops" and method == "GET":
+            return self.ops_state(request)
+        if path == "/auth/ops/templates" and method == "PUT":
+            return self.ops_save_template(request)
+        if path == "/auth/ops/templates/reset" and method == "POST":
+            return self.ops_reset_template(request)
+        if path == "/auth/ops/nodes" and method == "PUT":
+            return self.ops_save_node(request)
+        if path == "/auth/ops/leads/claim" and method == "POST":
+            return self.ops_claim(request)
+        if path == "/auth/ops/leads/assign" and method == "POST":
+            return self.ops_assign(request)
+        if path in {
+            "/auth/login", "/auth/verify", "/auth/logout", "/auth/me", "/auth/members", "/auth/invite",
+            "/auth/ops", "/auth/ops/templates", "/auth/ops/templates/reset", "/auth/ops/nodes",
+            "/auth/ops/leads/claim", "/auth/ops/leads/assign",
+        }:
             return self._text(405, "method not allowed")
         return self._text(404, "not found")
 
@@ -271,6 +297,139 @@ class App:
             })
         return self._json(200, {"ok": True, "email": user.email, "role": user.role})
 
+    def ops_state(self, request):
+        session = self._require_session(request)
+        if isinstance(session, Response):
+            return session
+        people = [_public_person(u) for u in self.store.list_members(session.org.id)]
+        return self._json(200, {
+            "preview": False,
+            "can_edit": can_edit_config(session.user.role),
+            "viewer": _public_person(session.user),
+            "people": people,
+            "templates": [_public_template(r) for r in self.store.list_template_overrides(session.org.id)],
+            "node_settings": [_public_settings(r) for r in self.store.list_node_settings(session.org.id)],
+            "ownership": [_public_ownership(r, people) for r in self.store.list_ownership(session.org.id)],
+        })
+
+    def ops_save_template(self, request):
+        session = self._require_editor(request)
+        if isinstance(session, Response):
+            return session
+        payload = _parse_json_object(request)
+        try:
+            fields = parse_template(payload or {})
+        except OpsError as exc:
+            return self._ops_error(exc)
+        row = self.store.upsert_template_override(session.org.id, session.user.id, fields)
+        return self._json(200, {"ok": True, "template": _public_template(row)})
+
+    def ops_reset_template(self, request):
+        session = self._require_editor(request)
+        if isinstance(session, Response):
+            return session
+        payload = _parse_json_object(request) or {}
+        try:
+            node_id = require_node_id(payload.get("node_id"))
+            template_id = require_template_id(payload.get("template_id") or payload.get("id"))
+        except OpsError as exc:
+            return self._ops_error(exc)
+        self.store.delete_template_override(session.org.id, node_id, template_id)
+        return self._json(200, {"ok": True, "reset": True, "node_id": node_id, "template_id": template_id})
+
+    def ops_save_node(self, request):
+        session = self._require_editor(request)
+        if isinstance(session, Response):
+            return session
+        payload = _parse_json_object(request)
+        try:
+            fields = parse_node_settings(payload or {})
+        except OpsError as exc:
+            return self._ops_error(exc)
+        row = self.store.upsert_node_settings(session.org.id, session.user.id, fields)
+        return self._json(200, {"ok": True, "settings": _public_settings(row)})
+
+    def ops_claim(self, request):
+        session = self._require_session(request)
+        if isinstance(session, Response):
+            return session
+        if not _origin_ok(request):
+            return self._json(403, {"error": "forbidden", "message": "Cross-site request blocked."})
+        payload = _parse_json_object(request)
+        try:
+            deal_ids = parse_deal_ids(payload or {}, allow_many=True)
+        except OpsError as exc:
+            return self._ops_error(exc)
+        people = [_public_person(u) for u in self.store.list_members(session.org.id)]
+        last = None
+        for deal_id in deal_ids:
+            row, claimed = self.store.claim_lead(session.org.id, deal_id, session.user.id)
+            last = (row, claimed, deal_id)
+            if claimed:
+                return self._json(200, {
+                    "ok": True,
+                    "claimed": True,
+                    "ownership": _public_ownership(row, people),
+                })
+        row, claimed, deal_id = last if last else (None, False, deal_ids[0])
+        if row and row.get("owner_user_id") == session.user.id:
+            return self._json(200, {
+                "ok": True,
+                "claimed": False,
+                "already_yours": True,
+                "ownership": _public_ownership(row, people),
+            })
+        return self._json(409, {
+            "error": "taken",
+            "message": "That lead is already assigned.",
+            "claimed": False,
+            "ownership": _public_ownership(row, people) if row else {"deal_id": deal_id, "owner_user_id": None},
+        })
+
+    def ops_assign(self, request):
+        session = self._require_session(request)
+        if isinstance(session, Response):
+            return session
+        if not _origin_ok(request):
+            return self._json(403, {"error": "forbidden", "message": "Cross-site request blocked."})
+        payload = _parse_json_object(request) or {}
+        try:
+            deal_id = require_deal_id(payload.get("deal_id"))
+        except OpsError as exc:
+            return self._ops_error(exc)
+        owner_id = payload.get("owner_user_id")
+        if owner_id in ("", None):
+            owner_id = None
+        else:
+            owner_id = str(owner_id)
+        # Members may take an unassigned lead or release their own. Owners/admins may reassign anyone.
+        current = None
+        for row in self.store.list_ownership(session.org.id):
+            if row["deal_id"] == deal_id:
+                current = row
+                break
+        current_owner = current["owner_user_id"] if current else None
+        if not can_edit_config(session.user.role):
+            releasing = owner_id is None and current_owner == session.user.id
+            claiming = owner_id == session.user.id and current_owner in (None, session.user.id)
+            if not (releasing or claiming):
+                return self._json(403, {
+                    "error": "forbidden",
+                    "message": "Members can claim an open lead or release their own. Owners and admins reassign.",
+                })
+            if claiming and current_owner is None:
+                row, claimed = self.store.claim_lead(session.org.id, deal_id, session.user.id)
+                people = [_public_person(u) for u in self.store.list_members(session.org.id)]
+                if not claimed:
+                    return self._json(409, {"error": "taken", "message": "That lead is already assigned."})
+                return self._json(200, {"ok": True, "ownership": _public_ownership(row, people)})
+        try:
+            row = self.store.assign_lead(session.org.id, deal_id, owner_id)
+        except ValueError:
+            return self._json(400, {"error": "invalid", "message": "Owner must be a member of this organization."})
+        people = [_public_person(u) for u in self.store.list_members(session.org.id)]
+        return self._json(200, {"ok": True, "ownership": _public_ownership(row, people)})
+
     # ---------------------------------------------------------------- helpers
     def _deliver(self, user, org, purpose, strict, request=None):
         raw = new_token()
@@ -301,6 +460,28 @@ class App:
         if session.user.role not in INVITE_ROLES:
             return self._json(403, {"error": "forbidden", "message": "Only owners and admins can manage teammates."})
         return session
+
+    def _require_session(self, request):
+        session = self._session_for_request(request)
+        if not session:
+            return self._json(401, {"error": "unauthorized"})
+        return session
+
+    def _require_editor(self, request):
+        if not _origin_ok(request):
+            return self._json(403, {"error": "forbidden", "message": "Cross-site request blocked."})
+        session = self._require_session(request)
+        if isinstance(session, Response):
+            return session
+        if not can_edit_config(session.user.role):
+            return self._json(403, {
+                "error": "forbidden",
+                "message": "Only owners and admins can edit templates and node settings.",
+            })
+        return session
+
+    def _ops_error(self, exc):
+        return self._json(exc.status, {"error": exc.code, "message": exc.message})
 
     def _org_from_host(self, request):
         host = public_host(request.headers)
@@ -430,6 +611,7 @@ def _base_headers(content_type):
 
 def _public_user(session):
     return {
+        "id": session.user.id,
         "email": session.user.email,
         "role": session.user.role,
         "org": {
@@ -443,7 +625,66 @@ def _public_user(session):
 def _public_member(user):
     created = user.created_at
     stamp = created.strftime("%Y-%m-%dT%H:%M:%SZ") if created else None
-    return {"email": user.email, "role": user.role, "created_at": stamp}
+    return {"id": user.id, "email": user.email, "role": user.role, "created_at": stamp}
+
+
+def _public_person(user):
+    return {"id": user.id, "email": user.email, "role": user.role}
+
+
+def _stamp_value(value):
+    if value is None:
+        return None
+    if hasattr(value, "strftime"):
+        return value.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return str(value)
+
+
+def _public_template(row):
+    return {
+        "node_id": row["node_id"],
+        "template_id": row["template_id"],
+        "id": row["template_id"],
+        "label": row["label"],
+        "channel": row["channel"],
+        "trigger": row["trigger"],
+        "touchpoint": row.get("touchpoint"),
+        "day_offset": row.get("day_offset"),
+        "subject": row.get("subject"),
+        "body": row["body"],
+        "notes": row.get("notes"),
+        "active": bool(row.get("active", True)),
+        "overridden": True,
+        "updated_at": _stamp_value(row.get("updated_at")),
+    }
+
+
+def _public_settings(row):
+    return {
+        "node_id": row["node_id"],
+        "handling": row.get("handling") or "manual",
+        "test_share_pct": row.get("test_share_pct"),
+        "live_dialing": False,
+        "updated_at": _stamp_value(row.get("updated_at")),
+    }
+
+
+def _public_ownership(row, people):
+    if not row:
+        return None
+    owner_id = row.get("owner_user_id")
+    email = None
+    if owner_id:
+        for person in people:
+            if person["id"] == owner_id:
+                email = person["email"]
+                break
+    return {
+        "deal_id": row["deal_id"],
+        "owner_user_id": owner_id,
+        "owner_email": email,
+        "claimed_at": _stamp_value(row.get("claimed_at")),
+    }
 
 
 def _message(org_name, url, purpose, minutes):
@@ -478,6 +719,16 @@ def _email_field(value):
         return normalize_email(value or ""), None
     except ValueError:
         return None, "invalid"
+
+
+def _parse_json_object(request):
+    if not request.body:
+        return {}
+    try:
+        data = json.loads(request.body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def _parse_body(request):

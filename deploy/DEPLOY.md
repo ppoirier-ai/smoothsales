@@ -53,7 +53,7 @@ docker compose logs -f caddy n8n   # wait for the certificate and "Editor is now
 
 **Immediately** open `https://<N8N_DOMAIN>` and create the owner account (the first visitor becomes owner). Optionally enable the `basic_auth` block in `Caddyfile` and `docker compose restart caddy`. That lock is only for the n8n editor. Dashboard access is magic-link, described in section 7.
 
-On first start Postgres runs `initdb/00-init.sh`, which creates the `n8n` and `sales_ops` databases, applies `sql/001_event_log.sql`, creates the `ss_auth` role when `AUTH_DB_PASSWORD` is set, and applies `sql/020_dashboard_auth.sql`. An existing volume does not re-run initdb; apply `sql/021_auth_role.sql` and `sql/020_dashboard_auth.sql` yourself (section 7).
+On first start Postgres runs `initdb/00-init.sh`, which creates the `n8n` and `sales_ops` databases, applies `sql/001_event_log.sql`, creates the `ss_auth` role when `AUTH_DB_PASSWORD` is set, and applies `sql/020_dashboard_auth.sql` plus `sql/030_dashboard_ops.sql`. An existing volume does not re-run initdb; apply `sql/021_auth_role.sql`, `sql/020_dashboard_auth.sql`, and `sql/030_dashboard_ops.sql` yourself (section 7).
 
 ## 5. Add a client
 
@@ -110,6 +110,8 @@ docker compose exec -T postgres psql -q -U "$(grep ^POSTGRES_USER .env | cut -d=
   -v pw="$(grep ^AUTH_DB_PASSWORD .env | cut -d= -f2-)" -f /smoothsales-sql/021_auth_role.sql
 docker compose exec -T postgres psql -U "$(grep ^POSTGRES_USER .env | cut -d= -f2)" -d sales_ops \
   -f /smoothsales-sql/020_dashboard_auth.sql
+docker compose exec -T postgres psql -U "$(grep ^POSTGRES_USER .env | cut -d= -f2)" -d sales_ops \
+  -f /smoothsales-sql/030_dashboard_ops.sql
 ```
 
 `021` does not rotate a password that is already set. Re-run `020` any time; it only adds missing objects. Then seed the owner (the email is an argument, never a line in git):

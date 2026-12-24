@@ -11,6 +11,7 @@
 </head>
 <body>
   <a class="skip" href="#chart">Skip to flowchart</a>
+  <a class="skip" href="#tasks-view">Skip to my tasks</a>
   <header class="top" id="top">
     <div class="brand">
       <img class="logo" id="logo" alt="" hidden>
@@ -37,14 +38,52 @@
     </div>
   </header>
 
-  <main class="main">
-    <div class="chart-scroll" id="chart-scroll" tabindex="0" aria-label="Sales process flowchart. Scroll horizontally on small screens.">
-      <svg id="chart" class="chart" role="group" aria-labelledby="chart-title" xmlns="http://www.w3.org/2000/svg">
-        <title id="chart-title">Sales process flowchart with live counts and conversion rates</title>
-      </svg>
-    </div>
-    <footer class="foot" id="foot"></footer>
-  </main>
+  <div class="workspace">
+    <nav class="side-nav" aria-label="Dashboard views">
+      <button type="button" class="nav-btn" id="nav-flow" aria-current="page">Flowchart</button>
+      <button type="button" class="nav-btn" id="nav-tasks">My Tasks</button>
+    </nav>
+    <main class="main">
+      <div class="funnel-strip" id="funnel-strip" hidden></div>
+      <div class="chart-scroll" id="chart-scroll" tabindex="0" aria-label="Sales process flowchart. Scroll horizontally on small screens.">
+        <svg id="chart" class="chart" role="group" aria-labelledby="chart-title" xmlns="http://www.w3.org/2000/svg">
+          <title id="chart-title">Sales process flowchart with live counts and conversion rates</title>
+        </svg>
+      </div>
+      <section class="tasks-view" id="tasks-view" hidden>
+        <div class="tasks-head">
+          <div>
+            <p class="eyebrow">Logged-in work</p>
+            <h2>My Tasks</h2>
+            <p class="drawer-sub" id="tasks-sub">Leads assigned to you, plus unassigned leads you can claim.</p>
+          </div>
+          <button type="button" class="btn" id="grab-lead">Grab next lead</button>
+        </div>
+        <p class="form-note" id="tasks-note" role="status" hidden></p>
+        <div class="tasks-grid">
+          <div>
+            <h3>Assigned to me</h3>
+            <div class="table-wrap">
+              <table class="deals" id="tasks-mine">
+                <thead><tr><th>Lead</th><th>Stage</th><th>Next step</th><th>Owner</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+          <div>
+            <h3>Unassigned</h3>
+            <div class="table-wrap">
+              <table class="deals" id="tasks-open">
+                <thead><tr><th>Lead</th><th>Stage</th><th>Next step</th><th></th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+      <footer class="foot" id="foot"></footer>
+    </main>
+  </div>
 
   <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
 
@@ -73,7 +112,9 @@
         </label>
         <span class="drawer-count" id="drawer-count" aria-live="polite"></span>
       </div>
-      <div class="table-wrap">
+      <div class="node-settings" id="node-settings" hidden></div>
+      <div class="deal-card" id="deal-card" hidden></div>
+      <div class="table-wrap" id="deal-table-wrap">
         <table class="deals" id="drawer-table">
           <thead></thead>
           <tbody></tbody>
@@ -81,6 +122,7 @@
       </div>
     </div>
     <div class="drawer-panel" id="panel-messages" role="tabpanel" aria-labelledby="tab-messages" hidden>
+      <div class="node-settings" id="msg-settings" hidden></div>
       <div class="msg-pills" id="msg-pills" role="tablist" aria-label="Message templates" hidden></div>
       <div class="msg-scroll" id="msg-scroll"></div>
     </div>
@@ -122,6 +164,7 @@
   <div class="state" id="state" role="status" aria-live="polite"></div>
 
   <script src="./messages.js"></script>
+  <script src="./ops.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

@@ -16,3 +16,4 @@ if [ -n "${AUTH_DB_PASSWORD:-}" ]; then
     -v pw="${AUTH_DB_PASSWORD}" -f /smoothsales-sql/021_auth_role.sql
 fi
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname sales_ops -f /smoothsales-sql/020_dashboard_auth.sql
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname sales_ops -f /smoothsales-sql/030_dashboard_ops.sql
