@@ -1,13 +1,15 @@
 # KPI dashboard
 
-A flowchart-style sales KPI dashboard: one page (`index.html`, `app.js`, `styles.css`) shared by every client.
+A flowchart-style sales KPI dashboard: one page (`index.html`, `app.js`, `messages.js`, `ops.js`, `styles.css`) shared by every client.
 Each client gets its own data, layout and branding from its config, and is served at `/<client_id>/` on the n8n host.
 The same files also serve at `/` on a client hostname (`dashboard.custom_domain`). Data is always the relative URL `./api/data`.
-Sign-in calls are host-root (`/auth/me`, `/auth/logout`, `/auth/members`, `/auth/invite`), so they hit the auth service on either host.
+Sign-in calls are host-root (`/auth/me`, `/auth/logout`, `/auth/members`, `/auth/invite`, `/auth/ops`), so they hit the auth service on either host.
 A 401 from `./api/data` sends the browser to `/auth/login` and does not fall through to `data.json`.
 
 - **Hover** a stage or arrow to see its tooltip (deals now, value, avg days in stage, stuck, entered/left; conversion and moved deals for arrows). A node with message templates adds one line, for example `2 message templates — click to view`.
-- **Click** a stage or arrow to open the drill-down drawer: the list of deals, with search, sorting and a CRM link. If that node has message templates, a **Deals | Messages** switch sits under the stats. Nodes with no templates keep the deal list only.
+- **Click** a stage or arrow to open the drill-down drawer: the list of deals, with search, sorting and a CRM link. If that node has message templates, a **Deals | Messages** switch sits under the stats. Nodes with no templates keep the deal list only. Click a deal row for contact intelligence, owner assignment, and Claim.
+- **My Tasks** (left nav) lists leads assigned to the signed-in user and unassigned leads. **Grab next lead** claims the next open lead. Claims are org-scoped and atomic so two reps cannot take the same lead.
+- A compact funnel strip above the flowchart shows happy-path conversion. Low conversion or stalled volume is highlighted on the strip and on the canvas.
 - **Period selector** (top right): 30 days / 90 days / YTD by default. Sets `?period=<id>` in the URL.
 - `?data=<url>` loads a payload from another URL; `?source=static` skips the API and reads `./data.json`; `?source=api` requires `./api/data`.
 
@@ -87,12 +89,19 @@ Each template object:
 |---|---|---|
 | `id` | yes | Stable id, unique within the node |
 | `label` | yes | Short name, for example `Touch 1 — Intro email` |
-| `channel` | yes | `email`, `linkedin`, `sms`, `calendar`, `call`, or `slack` |
+| `channel` | yes | `email`, `linkedin`, `sms`, `calendar`, `call`, `slack`, or `voice` |
 | `trigger` | yes | Short timing note, for example `Day 3 if no reply` |
+| `touchpoint` | no | Sequence number, 1–7 in the example contacted cadence |
+| `day_offset` | no | Days after the sequence starts |
+| `active` | no | `false` keeps the template visible but unused. Default `true` |
 | `subject` | no | Email subject. Omit for channels that have none |
 | `body` | yes | Plain text. Blank lines start paragraphs. `{{variable}}` is a placeholder |
 | `sample_values` | no | Map of variable name → example string or number, used by the Example toggle |
 | `notes` | no | One coaching line under the body |
+
+Owners and admins can edit, activate, and reset templates. Overrides are stored per organization in Postgres (`sql/030_dashboard_ops.sql`) and served from `/auth/ops`. Members can view templates and work leads. Static preview (`tools/dashboard_preview.py`) is interactive in the browser and does not persist.
+
+`dashboard.node_settings` holds per-node handling (`manual` / `automated`). Human steps such as Site visit show “no message template”. The optional `ai_voice` node defaults `test_share_pct` to 20. Live dialing stays off until an external telephony/voice provider is configured.
 
 The Example toggle also fills a few generic defaults (`first_name` → Jordan, `company` → Acme, `booking_link` → `https://example.com/book`, and similar) when `sample_values` omits that name. See `clients/example/client.jsonc`.
 

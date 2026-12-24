@@ -67,12 +67,27 @@ def check_example_messages():
         return
     nodes = cfg["dashboard"]["layout"]["nodes"]
     by_id = {n["id"]: n for n in nodes}
-    for need in ("ch_out", "contacted", "discovery", "proposal"):
+    for need in ("ch_out", "contacted", "discovery", "proposal", "ai_voice"):
         msgs = (by_id.get(need) or {}).get("messages") or []
         if not msgs:
             errs.append("example layout node %s is missing message templates" % need)
+    contacted = (by_id.get("contacted") or {}).get("messages") or []
+    touches = [m.get("touchpoint") for m in contacted if m.get("touchpoint")]
+    if sorted(touches) != [1, 2, 3, 4, 5, 6, 7]:
+        errs.append("example contacted node must ship an ordered 7-touchpoint sequence")
+    voice = by_id.get("ai_voice") or {}
+    settings = voice.get("settings") or {}
+    if settings.get("test_share_pct") != 20:
+        errs.append("example ai_voice node must default test_share_pct to 20")
+    if settings.get("live_dialing"):
+        errs.append("example ai_voice live_dialing must stay false")
+    site = by_id.get("sitevisit") or {}
+    if site.get("messages"):
+        errs.append("site visit is a human step and should not carry a message template")
     if "messages" in (cfg.get("dashboard") or {}):
         errs.append("dashboard.messages should be merged onto layout nodes, not left as a side map")
+    if "node_settings" in (cfg.get("dashboard") or {}):
+        errs.append("dashboard.node_settings should be merged onto layout nodes, not left as a side map")
 
 check_example_messages()
 if errs: print("\nFAIL\n" + "\n".join(errs)); sys.exit(1)

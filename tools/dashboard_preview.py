@@ -35,6 +35,7 @@ def load_cfg(client):
     D = cfg["dashboard"]
     D["layout"] = json.loads((ROOT / "clients" / client / D["layout_file"]).read_text())
     bw.attach_node_messages(D["layout"], D.pop("messages", None))
+    bw.attach_node_settings(D["layout"], D.pop("node_settings", None))
     return cfg
 
 
@@ -132,14 +133,112 @@ def payload(cfg, now):
         s = json.loads(sf.read_text()); deals, changes = s["deals"], s["stage_changes"]
     else:
         deals, changes = sample(cfg, now)
-    return {
+    out = {
         "schema_version": 1, "generated_at": iso(now), "sample": True, "source": "sample",
         "client": {"id": cfg["client_id"], "display_name": cfg["display_name"], "timezone": cfg["timezone"]},
         "branding": cfg["branding"],
         "dashboard": {k: D.get(k) for k in ("currency", "crm_link_label", "periods", "default_period", "headline", "layout")},
         "stages_config": [{"title": s["title"], "stuck_after_days": s.get("stuck_after_days")} for s in cfg["stages"]],
         "deals": deals, "stage_changes": changes, "unmapped_stages": [],
+        "ops": preview_ops(deals),
     }
+    _stall_funnel(out)
+    return out
+
+
+PREVIEW_PEOPLE = [
+    {"id": "preview-alex", "email": "alex@example.com", "name": "Alex", "role": "owner"},
+    {"id": "preview-sam", "email": "sam@example.com", "name": "Sam", "role": "member"},
+    {"id": "preview-riley", "email": "riley@example.com", "name": "Riley", "role": "admin"},
+]
+CONTACT_TITLES = ["Operations lead", "Plant manager", "VP Operations", "Procurement lead"]
+STAKE_ROLES = ["champion", "decision-maker", "gatekeeper", "detractor"]
+FIRST = ["Jordan", "Casey", "Riley", "Morgan", "Avery", "Quinn"]
+LAST = ["Lee", "Patel", "Nguyen", "Brooks", "Khan", "Ortiz"]
+
+
+def _stall_funnel(data):
+    """Add extra Qualification exits so Site visit conversion reads as a bottleneck."""
+    changes = list(data.get("stage_changes") or [])
+    extras = []
+    n = 0
+    for deal in data.get("deals") or []:
+        if deal.get("stage") != "Qualification":
+            continue
+        n += 1
+        extras.append({
+            "deal_id": deal["id"],
+            "from_stage": "Qualification",
+            "to_stage": "Nurture" if n % 2 else "Disqualified",
+            "occurred_at": deal.get("stage_entered_at") or data.get("generated_at"),
+            "kpi": "Timing / not ready" if n % 2 else "Not ICP",
+            "event_type": "stage_changed",
+        })
+    # Keep the deals in Qualification for the snapshot, but record extra exits in-period
+    # so conversion = moved / exits drops. Also add synthetic exits from dummy ids.
+    for i in range(60):
+        extras.append({
+            "deal_id": "stall-%02d" % (i + 1),
+            "from_stage": "Qualification",
+            "to_stage": "Nurture",
+            "occurred_at": data.get("generated_at"),
+            "kpi": "Timing / not ready",
+            "event_type": "stage_changed",
+        })
+    data["stage_changes"] = changes + extras
+
+
+def preview_ops(deals):
+    ownership = []
+    for i, deal in enumerate(deals):
+        if i % 5 == 0:
+            owner = None
+        elif i % 2 == 0:
+            owner = PREVIEW_PEOPLE[0]
+        else:
+            owner = PREVIEW_PEOPLE[1]
+        ownership.append({
+            "deal_id": deal["id"],
+            "owner_user_id": owner["id"] if owner else None,
+            "owner_email": owner["email"] if owner else None,
+        })
+        _enrich_deal(deal, i, owner)
+    return {
+        "preview": True,
+        "can_edit": True,
+        "viewer": PREVIEW_PEOPLE[0],
+        "people": PREVIEW_PEOPLE,
+        "templates": [],
+        "node_settings": [],
+        "ownership": ownership,
+    }
+
+
+def _enrich_deal(deal, index, owner):
+    first = FIRST[index % len(FIRST)]
+    last = LAST[index % len(LAST)]
+    slug = (deal.get("name") or "acme").split()[0].lower()
+    deal["owner"] = owner["name"] if owner else ""
+    deal["contact_name"] = first + " " + last
+    deal["contact_email"] = ("%s.%s@%s.example" % (first.lower(), last.lower(), slug))
+    deal["contact_phone"] = "+1-555-01%02d" % (index % 100)
+    deal["contact_title"] = CONTACT_TITLES[index % len(CONTACT_TITLES)]
+    deal["recommended_entry"] = "Ask %s about quoting handoffs, then offer a 20-minute discovery call." % first
+    roles = [STAKE_ROLES[index % len(STAKE_ROLES)]]
+    if index % 3 == 0 and "champion" not in roles:
+        roles.append("champion")
+    deal["stakeholder_roles"] = roles
+    alt_first = FIRST[(index + 2) % len(FIRST)]
+    deal["alt_contacts"] = [{
+        "name": alt_first + " " + LAST[(index + 1) % len(LAST)],
+        "title": CONTACT_TITLES[(index + 1) % len(CONTACT_TITLES)],
+        "email": ("%s@%s.example" % (alt_first.lower(), slug)),
+        "phone": "+1-555-02%02d" % (index % 100),
+        "role": STAKE_ROLES[(index + 1) % len(STAKE_ROLES)],
+    }]
+    # Make Discovery / Qualification look stalled so the funnel strip can flag a bottleneck.
+    if deal.get("stage") in {"Discovery call", "Qualification"} and index % 2 == 0:
+        deal["stage_entered_at"] = "2026-04-01T12:00:00Z"
 
 
 def build(client, out, payload_file=None, now=None):
@@ -149,12 +248,14 @@ def build(client, out, payload_file=None, now=None):
     if site.exists():
         shutil.rmtree(site)
     site.mkdir(parents=True)
-    for f in ("index.html", "app.js", "messages.js", "styles.css"):
+    for f in ("index.html", "app.js", "messages.js", "ops.js", "styles.css"):
         shutil.copy(ROOT / "dashboard" / f, site / f)
     pub = ROOT / "clients" / client / "public"
     if pub.is_dir():
         shutil.copytree(pub, site / "assets")
     data = json.loads(pathlib.Path(payload_file).read_text()) if payload_file else payload(cfg, now)
+    if payload_file and "ops" not in data:
+        data["ops"] = preview_ops(data.get("deals") or [])
     (site / "data.json").write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n")
     return site
 

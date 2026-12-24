@@ -56,7 +56,7 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             length = 0
-        if length < 0 or length > 16384:
+        if length < 0 or length > 65536:
             self.send_error(413)
             return
         body = self.rfile.read(length) if length else b""

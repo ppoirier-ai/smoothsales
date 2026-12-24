@@ -15,10 +15,13 @@
     payload: null, period: null, selection: null, sort: { key: null, dir: 'desc' }, query: '',
     lastFocus: null, session: null,
     drawerTab: 'deals', messageId: null, messageMode: 'template',
+    view: 'flow', ops: null, dealId: null, editing: false, funnel: [],
   };
 
   const Msg = globalThis.ssMessages;
   if (!Msg) throw new Error('dashboard/messages.js must load before app.js');
+  const Ops = globalThis.ssOps;
+  if (!Ops) throw new Error('dashboard/ops.js must load before app.js');
 
   // ---------------------------------------------------------------- utils
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -255,7 +258,8 @@
   function setPeriod(id) {
     state.period = id;
     for (const b of $('periods').querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.period === id));
-    renderChart(); renderKpis();
+    renderChart(); renderFunnel(); renderKpis();
+    if (state.view === 'tasks') renderTasks();
     if (state.selection) renderDrawer();
     const u = new URL(location.href); u.searchParams.set('period', id); history.replaceState(null, '', u);
   }
@@ -274,7 +278,9 @@
   }
 
   // ---------------------------------------------------------------- chart
-  function layout() { return cfg().layout || { canvas: { width: 1560, height: 944 }, nodes: [], edges: [] }; }
+  function rawLayout() { return cfg().layout || { canvas: { width: 1560, height: 944 }, nodes: [], edges: [] }; }
+  function layout() { return Ops.applyLayout(rawLayout(), state.ops || Ops.emptyOps()); }
+  function ops() { return state.ops || Ops.emptyOps(); }
 
   function textWidth(str, size, weight) {
     const c = textWidth._c || (textWidth._c = document.createElement('canvas').getContext('2d'));
@@ -318,8 +324,11 @@
     const gLabels = svgEl('g', { class: 'labels' }, svg);
     const gAnn = svgEl('g', { class: 'annotations' }, svg);
 
-    for (const e of L.edges || []) drawEdge(e, gEdges, gLabels);
-    for (const n of L.nodes || []) drawNode(n, gNodes);
+    state.funnel = Ops.funnelFlags(L, edgeStats, stageStats);
+    const hotEdges = new Set(state.funnel.map((f) => f.edge_id));
+    const hotStages = new Set(state.funnel.map((f) => f.from_stage).filter(Boolean));
+    for (const e of L.edges || []) drawEdge(e, gEdges, gLabels, hotEdges.has(e.id));
+    for (const n of L.nodes || []) drawNode(n, gNodes, n.metric && n.metric.stage && hotStages.has(n.metric.stage));
     for (const a of L.annotations || []) {
       const t = svgEl('text', { x: a.x, y: a.y, class: 'caption', 'text-anchor': a.align === 'middle' ? 'middle' : a.align === 'end' ? 'end' : 'start' }, gAnn);
       t.textContent = a.text;
@@ -328,13 +337,13 @@
     fitChart();
   }
 
-  function drawEdge(e, gEdges, gLabels) {
+  function drawEdge(e, gEdges, gLabels, bottleneck) {
     const color = arrowColor(e.type);
     const dotted = e.type === 'loss' || e.type === 'churn';
     const d = roundedPath(e.points, 10);
     const stats = edgeStats(e);
     const interactive = !e.decorative && stats !== null;
-    const g = svgEl('g', { class: 'edge' + (interactive ? '' : ' static'), 'data-id': e.id }, gEdges);
+    const g = svgEl('g', { class: 'edge' + (interactive ? '' : ' static') + (bottleneck ? ' is-bottleneck' : ''), 'data-id': e.id }, gEdges);
     if (interactive) {
       g.setAttribute('tabindex', '0'); g.setAttribute('role', 'button');
       g.setAttribute('aria-label', edgeAria(e, stats));
@@ -465,12 +474,13 @@
     svgEl('path', { d: 'M0.9 2.2 L5.5 6.3 L10.1 2.2' }, g);
   }
 
-  function drawNode(n, parent) {
+  function drawNode(n, parent, bottleneck) {
     const st = roleStyle(n.role);
     const stats = nodeStats(n);
     const messages = Msg.nodeMessages(n);
-    const interactive = stats.kind !== 'none' || messages.length > 0;
-    const g = svgEl('g', { class: 'node' + (interactive ? '' : ' static'), 'data-id': n.id }, parent);
+    const settings = n.settings || Ops.defaultSettings(n);
+    const interactive = stats.kind !== 'none' || messages.length > 0 || !!n.settings;
+    const g = svgEl('g', { class: 'node' + (interactive ? '' : ' static') + (bottleneck ? ' is-bottleneck' : ''), 'data-id': n.id }, parent);
     if (interactive) { g.setAttribute('tabindex', '0'); g.setAttribute('role', 'button'); g.setAttribute('aria-label', nodeAria(n, stats)); }
     svgEl('rect', { x: n.x, y: n.y, width: n.w, height: n.h, rx: 12, class: 'box', fill: st.bg, stroke: st.border || st.bg, 'stroke-width': 1.2, filter: 'url(#soft-shadow)' }, g);
     svgEl('rect', { x: n.x - 4, y: n.y - 4, width: n.w + 8, height: n.h + 8, rx: 15, class: 'sel-ring' }, g);
@@ -527,6 +537,10 @@
       svgEl('title', {}, bg).textContent = `${stats.stuck} stuck (over ${stageCfg(n.metric.stage).stuck_after_days} days in stage)`;
     }
     if (messages.length) drawMessageMark(n, st.fg, g);
+    if (settings.kind === 'ai_voice') {
+      const cap = svgEl('text', { x: n.x + n.w - 8, y: n.y + n.h - 8, 'font-size': 10, 'text-anchor': 'end', fill: st.fg, opacity: 0.8 }, g);
+      cap.textContent = (settings.test_share_pct == null ? 20 : settings.test_share_pct) + '% test';
+    }
     if (interactive) {
       g.addEventListener('pointerenter', (ev) => { if (ev.pointerType !== 'touch') showNodeTip(n, stats, g); });
       g.addEventListener('pointerleave', hideTip);
@@ -575,7 +589,7 @@
   }
 
   // ---------------------------------------------------------------- tooltips
-  function nodeName(n) { return (n.lines || []).join(' ').replace(/\s+/g, ' '); }
+  function nodeName(n) { return (n.lines || []).join(' · ').replace(/\s+/g, ' '); }
   function nodeAria(n, s) {
     const nMsg = Msg.nodeMessages(n).length;
     const tail = nMsg ? ` ${nMsg} message template${nMsg === 1 ? '' : 's'}.` : '';
@@ -652,11 +666,13 @@
     state.selection = { kind: 'node', id: n.id };
     state.query = '';
     state.sort = { key: null, dir: 'desc' };
-    const messages = Msg.nodeMessages(n);
+    const messages = Msg.sequenceMessages(n);
     const deals = (nodeStats(n).deals || []).length;
     state.drawerTab = messages.length && deals === 0 ? 'messages' : 'deals';
     state.messageId = messages.length ? messages[0].id : null;
     state.messageMode = 'template';
+    state.dealId = null;
+    state.editing = false;
     openDrawer();
   }
   function openEdge(e) {
@@ -666,6 +682,8 @@
     state.drawerTab = 'deals';
     state.messageId = null;
     state.messageMode = 'template';
+    state.dealId = null;
+    state.editing = false;
     openDrawer();
   }
 
@@ -702,7 +720,7 @@
     let dealCount = 0;
     if (sel.kind === 'node') {
       const n = findNode(sel.id); const s = nodeStats(n);
-      messages = Msg.nodeMessages(n);
+      messages = Msg.sequenceMessages(n);
       dealCount = (s.deals || []).length;
       title = nodeName(n);
       if (s.kind === 'stage') {
@@ -734,8 +752,161 @@
     $('drawer-sub').textContent = sub;
     $('drawer-stats').innerHTML = statsHtml;
     renderTable(columns, rowsData);
+    renderDealCard();
+    renderNodeSettings(sel.kind === 'node' ? findNode(sel.id) : null, 'node-settings');
     syncDrawerTabs(dealCount, messages);
     if (messages.length && state.drawerTab === 'messages') renderMessagePanel(messages);
+    else {
+      $('msg-settings').hidden = true;
+    }
+  }
+
+  function renderNodeSettings(node, targetId) {
+    const box = $(targetId);
+    if (!box) return;
+    if (!node) { box.hidden = true; box.replaceChildren(); return; }
+    const settings = node.settings || Ops.defaultSettings(node);
+    const messages = Msg.nodeMessages(node);
+    box.hidden = false;
+    box.replaceChildren();
+    const title = document.createElement('h3');
+    title.textContent = 'Node settings';
+    const note = document.createElement('p');
+    if (!messages.length) {
+      note.textContent = settings.kind === 'human' || settings.kind === 'decision'
+        ? 'No message template. This step is handled by a person.'
+        : 'No message template for this node.';
+    } else if (settings.kind === 'ai_voice') {
+      note.textContent = 'Optional AI voice pre-screen. Live dialing requires an external telephony/voice provider and is disabled.';
+    } else {
+      note.textContent = 'Choose manual or automated handling for this node. Outbound email stays draft-only.';
+    }
+    box.append(title, note);
+    const row = document.createElement('div');
+    row.className = 'settings-row';
+    const handling = document.createElement('label');
+    handling.className = 'field';
+    handling.appendChild(document.createTextNode('Handling'));
+    const select = document.createElement('select');
+    select.disabled = !ops().can_edit;
+    for (const value of ['manual', 'automated']) {
+      const opt = document.createElement('option');
+      opt.value = value; opt.textContent = value === 'manual' ? 'Manual' : 'Automated';
+      if (settings.handling === value) opt.selected = true;
+      select.appendChild(opt);
+    }
+    handling.appendChild(select);
+    row.appendChild(handling);
+    if (settings.kind === 'ai_voice') {
+      const share = document.createElement('label');
+      share.className = 'field';
+      share.appendChild(document.createTextNode('Test share %'));
+      const input = document.createElement('input');
+      input.type = 'number'; input.min = '0'; input.max = '100'; input.step = '1';
+      input.value = String(settings.test_share_pct == null ? 20 : settings.test_share_pct);
+      input.disabled = !ops().can_edit;
+      share.appendChild(input);
+      row.appendChild(share);
+      const dial = document.createElement('p');
+      dial.textContent = 'Live dialing: off';
+      row.appendChild(dial);
+      if (ops().can_edit) {
+        const save = document.createElement('button');
+        save.type = 'button'; save.className = 'btn'; save.textContent = 'Save settings';
+        save.addEventListener('click', () => saveNodeSettings(node.id, select.value, input.value));
+        row.appendChild(save);
+      }
+    } else if (ops().can_edit) {
+      const save = document.createElement('button');
+      save.type = 'button'; save.className = 'btn'; save.textContent = 'Save settings';
+      save.addEventListener('click', () => saveNodeSettings(node.id, select.value, null));
+      row.appendChild(save);
+    }
+    box.appendChild(row);
+  }
+
+  function renderDealCard() {
+    const card = $('deal-card');
+    const wrap = $('deal-table-wrap');
+    const deal = state.dealId ? dealById()[state.dealId] : null;
+    const tools = document.querySelector('.drawer-tools');
+    if (!deal) {
+      card.hidden = true; card.replaceChildren();
+      wrap.hidden = false;
+      if (tools) tools.hidden = false;
+      return;
+    }
+    wrap.hidden = true;
+    if (tools) tools.hidden = true;
+    card.hidden = false;
+    card.replaceChildren();
+    const back = document.createElement('button');
+    back.type = 'button'; back.className = 'ghost-btn'; back.textContent = 'Back to list';
+    back.style.color = 'var(--ink)'; back.style.borderColor = 'var(--line)';
+    back.addEventListener('click', () => { state.dealId = null; renderDrawer(); });
+    const title = document.createElement('h3');
+    title.textContent = deal.name || deal.id;
+    card.append(back, title);
+    const dl = document.createElement('dl');
+    const add = (k, v) => {
+      if (v == null || v === '') return;
+      const dt = document.createElement('dt'); dt.textContent = k;
+      const dd = document.createElement('dd'); dd.textContent = String(v);
+      dl.append(dt, dd);
+    };
+    add('Owner', Ops.ownerLabel(deal, ops()));
+    add('Stage', deal.stage);
+    add('Next step', deal.next_step);
+    add('Contact', deal.contact_name);
+    add('Title', deal.contact_title);
+    add('Email', deal.contact_email);
+    add('Phone', deal.contact_phone);
+    add('Entry point', deal.recommended_entry);
+    card.appendChild(dl);
+    if (deal.stakeholder_roles && deal.stakeholder_roles.length) {
+      const tags = document.createElement('div');
+      Array.from(new Set(deal.stakeholder_roles)).forEach((role) => {
+        const span = document.createElement('span');
+        span.className = 'role-tag';
+        span.textContent = role;
+        tags.appendChild(span);
+      });
+      card.appendChild(tags);
+    }
+    (deal.alt_contacts || []).forEach((alt) => {
+      const p = document.createElement('p');
+      p.textContent = 'Alt: ' + [alt.name, alt.title, alt.role, alt.email, alt.phone].filter(Boolean).join(' · ');
+      card.appendChild(p);
+    });
+    const assign = document.createElement('div');
+    assign.className = 'settings-row';
+    const label = document.createElement('label');
+    label.className = 'field';
+    label.appendChild(document.createTextNode('Assign owner'));
+    const select = document.createElement('select');
+    const blank = document.createElement('option');
+    blank.value = ''; blank.textContent = 'Unassigned';
+    select.appendChild(blank);
+    (ops().people || []).forEach((person) => {
+      const opt = document.createElement('option');
+      opt.value = person.id;
+      opt.textContent = person.name || person.email;
+      const current = Ops.ownershipMap(ops())[deal.id];
+      if (current && current.owner_user_id === person.id) opt.selected = true;
+      select.appendChild(opt);
+    });
+    const canAssign = !ops().preview ? (ops().can_edit || Ops.isMine(deal, ops()) || Ops.isUnassigned(deal, ops())) : true;
+    select.disabled = !canAssign;
+    select.addEventListener('change', () => assignLead(deal.id, select.value || null));
+    label.appendChild(select);
+    assign.appendChild(label);
+    if (Ops.isUnassigned(deal, ops())) {
+      const claim = document.createElement('button');
+      claim.type = 'button'; claim.className = 'btn'; claim.textContent = 'Claim';
+      claim.addEventListener('click', () => claimLead([deal.id]));
+      assign.appendChild(claim);
+    }
+    card.appendChild(assign);
   }
 
   function setTabState(btn, on) {
@@ -804,10 +975,12 @@
     }
     const message = messages.find((m) => m.id === state.messageId) || messages[0];
     const index = Math.max(0, messages.findIndex((m) => m.id === message.id));
-    scroll.replaceChildren(renderMessageCard(message, multi ? 'msg-tab-' + index : ''));
+    const node = state.selection && state.selection.kind === 'node' ? findNode(state.selection.id) : null;
+    renderNodeSettings(node, 'msg-settings');
+    scroll.replaceChildren(renderMessageCard(message, multi ? 'msg-tab-' + index : '', node));
   }
 
-  function renderMessageCard(message, labelledBy) {
+  function renderMessageCard(message, labelledBy, node) {
     const samples = Msg.sampleMap(message);
     const mode = state.messageMode === 'example' && Msg.canPreview(message) ? 'example' : 'template';
     const card = document.createElement('article');
@@ -833,8 +1006,28 @@
     trigger.className = 'msg-trigger';
     trigger.textContent = message.trigger || '';
     meta.append(badge, label, trigger);
+    if (message.touchpoint) {
+      const touch = document.createElement('p');
+      touch.className = 'msg-trigger';
+      touch.textContent = 'Touchpoint ' + message.touchpoint + (message.day_offset != null ? ' · Day ' + message.day_offset : '');
+      meta.appendChild(touch);
+    }
     top.appendChild(meta);
+    const active = document.createElement('label');
+    active.className = 'msg-active';
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = message.active !== false;
+    box.disabled = !ops().can_edit;
+    box.addEventListener('change', () => toggleTemplate(node, message, box.checked));
+    active.append(box, document.createTextNode(message.active === false ? 'Inactive' : 'Active for this node'));
+    top.appendChild(active);
     card.appendChild(top);
+
+    if (state.editing && ops().can_edit) {
+      card.appendChild(renderMessageEditor(node, message));
+      return card;
+    }
 
     if (message.subject) {
       const subject = document.createElement('div');
@@ -882,6 +1075,22 @@
         group.appendChild(b);
       }
       actions.appendChild(group);
+    }
+    if (ops().can_edit) {
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'msg-copy';
+      edit.textContent = 'Edit';
+      edit.addEventListener('click', () => { state.editing = true; renderDrawer(); });
+      actions.appendChild(edit);
+      if (message.overridden) {
+        const reset = document.createElement('button');
+        reset.type = 'button';
+        reset.className = 'msg-copy';
+        reset.textContent = 'Reset';
+        reset.addEventListener('click', () => resetTemplate(node, message));
+        actions.appendChild(reset);
+      }
     }
     const copy = document.createElement('button');
     copy.type = 'button';
@@ -970,13 +1179,15 @@
   function dealRow(d) {
     const days = dealDays(d);
     return {
-      name: d.name, owner: d.owner || '—', value: d.value, days: days === null ? null : Math.round(days),
+      id: d.id, name: d.name, owner: Ops.ownerLabel(d, ops()), unassigned: Ops.isUnassigned(d, ops()), mine: Ops.isMine(d, ops()),
+      value: d.value, days: days === null ? null : Math.round(days),
       next_step: d.next_step || '', next_step_date: d.next_step_date, stuck: isStuck(d), crm_url: d.crm_url, stage: d.stage,
     };
   }
   function transitionRow(c, d) {
     return {
-      name: (d && d.name) || c.deal_name || c.deal_id, owner: (d && d.owner) || '—', value: d ? d.value : null,
+      id: d && d.id, name: (d && d.name) || c.deal_name || c.deal_id, owner: d ? Ops.ownerLabel(d, ops()) : '—',
+      unassigned: d ? Ops.isUnassigned(d, ops()) : false, mine: d ? Ops.isMine(d, ops()) : false, value: d ? d.value : null,
       date: c.occurred_at, to: d ? d.stage : '', crm_url: d && d.crm_url, stuck: false,
     };
   }
@@ -1013,10 +1224,10 @@
     });
     const cur = cfg().currency || 'USD';
     const crmLabel = cfg().crm_link_label || 'Open';
-    tbody.innerHTML = rowsF.length ? rowsF.map((r) => '<tr>' + columns.map((c) => {
+    tbody.innerHTML = rowsF.length ? rowsF.map((r) => `<tr data-deal-id="${esc(r.id || '')}" class="deal-row">` + columns.map((c) => {
       switch (c.key) {
         case 'name': return `<td class="name">${esc(r.name)}${r.stuck ? '<span class="stuck">stuck</span>' : ''}</td>`;
-        case 'owner': return `<td>${esc(r.owner)}</td>`;
+        case 'owner': return `<td><span class="owner-badge${r.unassigned ? ' is-open' : ''}${r.mine ? ' is-mine' : ''}">${esc(r.owner)}</span></td>`;
         case 'value': return `<td class="num">${r.value ? esc(money(r.value, cur, false)) : '<span class="muted">—</span>'}</td>`;
         case 'days': return `<td class="num">${r.days === null || r.days === undefined ? '—' : r.days}</td>`;
         case 'next_step': return `<td>${r.next_step ? esc(r.next_step) : '<span class="muted">—</span>'}${r.next_step_date ? `<div class="muted" style="font-size:11.5px">${esc(fmtDate(r.next_step_date, tz()))}</div>` : ''}</td>`;
@@ -1026,12 +1237,320 @@
         default: return '<td></td>';
       }
     }).join('') + '</tr>').join('') : `<tr><td colspan="${columns.length}" class="empty">No deals match.</td></tr>`;
+    for (const tr of tbody.querySelectorAll('tr.deal-row')) {
+      tr.addEventListener('click', (ev) => {
+        if (ev.target.closest('a')) return;
+        if (tr.dataset.dealId) { state.dealId = tr.dataset.dealId; renderDrawer(); }
+      });
+    }
     $('drawer-count').textContent = rowsF.length === data.length ? `${data.length} deal${data.length === 1 ? '' : 's'}` : `${rowsF.length} of ${data.length}`;
     const search = $('drawer-search');
     if (search.value !== state.query) search.value = state.query;
   }
 
   // ---------------------------------------------------------------- footer
+  function fieldInput(label, value, tag) {
+    const wrap = document.createElement('label');
+    wrap.appendChild(document.createTextNode(label));
+    const input = document.createElement(tag || 'input');
+    if (tag === 'textarea') input.value = value || '';
+    else input.value = value == null ? '' : String(value);
+    wrap.appendChild(input);
+    return { wrap, input };
+  }
+
+  function renderMessageEditor(node, message) {
+    const form = document.createElement('form');
+    form.className = 'msg-edit';
+    const label = fieldInput('Label', message.label);
+    const channel = document.createElement('label');
+    channel.appendChild(document.createTextNode('Channel'));
+    const select = document.createElement('select');
+    Msg.CHANNELS.forEach((ch) => {
+      const opt = document.createElement('option');
+      opt.value = ch; opt.textContent = Msg.CHANNEL_LABEL[ch] || ch;
+      if (message.channel === ch) opt.selected = true;
+      select.appendChild(opt);
+    });
+    channel.appendChild(select);
+    const trigger = fieldInput('Trigger', message.trigger);
+    const touch = fieldInput('Touchpoint', message.touchpoint);
+    touch.input.type = 'number'; touch.input.min = '1'; touch.input.max = '20';
+    const day = fieldInput('Day offset', message.day_offset);
+    day.input.type = 'number'; day.input.min = '0'; day.input.max = '365';
+    const subject = fieldInput('Subject', message.subject);
+    const body = fieldInput('Body', message.body, 'textarea');
+    const notes = fieldInput('Notes', message.notes, 'textarea');
+    form.append(label.wrap, channel, trigger.wrap, touch.wrap, day.wrap, subject.wrap, body.wrap, notes.wrap);
+    const actions = document.createElement('div');
+    actions.className = 'msg-actions';
+    const save = document.createElement('button');
+    save.type = 'submit'; save.className = 'btn'; save.textContent = 'Save template';
+    const cancel = document.createElement('button');
+    cancel.type = 'button'; cancel.className = 'msg-copy'; cancel.textContent = 'Cancel';
+    cancel.addEventListener('click', () => { state.editing = false; renderDrawer(); });
+    actions.append(cancel, save);
+    form.appendChild(actions);
+    form.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      saveTemplate(node, {
+        node_id: node.id,
+        template_id: message.id,
+        label: label.input.value,
+        channel: select.value,
+        trigger: trigger.input.value,
+        touchpoint: touch.input.value,
+        day_offset: day.input.value,
+        subject: subject.input.value,
+        body: body.input.value,
+        notes: notes.input.value,
+        active: message.active !== false,
+      });
+    });
+    return form;
+  }
+
+  function upsertLocalTemplate(fields) {
+    const list = ops().templates || [];
+    const next = list.filter((row) => !(row.node_id === fields.node_id && (row.template_id || row.id) === fields.template_id));
+    next.push(Object.assign({ overridden: true, id: fields.template_id }, fields));
+    state.ops.templates = next;
+  }
+
+  async function saveTemplate(node, fields) {
+    if (ops().preview) {
+      upsertLocalTemplate(fields);
+      state.editing = false;
+      renderAll();
+      return;
+    }
+    const r = await fetch(authPath('ops/templates'), {
+      method: 'PUT', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(fields),
+    });
+    if (!r.ok) return;
+    state.editing = false;
+    await loadOps();
+    renderAll();
+  }
+
+  async function toggleTemplate(node, message, active) {
+    await saveTemplate(node, {
+      node_id: node.id, template_id: message.id, label: message.label, channel: message.channel,
+      trigger: message.trigger, touchpoint: message.touchpoint, day_offset: message.day_offset,
+      subject: message.subject || '', body: message.body, notes: message.notes || '', active: active,
+    });
+  }
+
+  async function resetTemplate(node, message) {
+    if (ops().preview) {
+      state.ops.templates = (ops().templates || []).filter((row) => !(row.node_id === node.id && (row.template_id || row.id) === message.id));
+      renderAll();
+      return;
+    }
+    await fetch(authPath('ops/templates/reset'), {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ node_id: node.id, template_id: message.id }),
+    });
+    await loadOps();
+    renderAll();
+  }
+
+  async function saveNodeSettings(nodeId, handling, share) {
+    const payload = { node_id: nodeId, handling: handling, live_dialing: false };
+    if (share != null && share !== '') payload.test_share_pct = Number(share);
+    if (ops().preview) {
+      const list = (ops().node_settings || []).filter((row) => row.node_id !== nodeId);
+      list.push(payload);
+      state.ops.node_settings = list;
+      renderAll();
+      return;
+    }
+    const r = await fetch(authPath('ops/nodes'), {
+      method: 'PUT', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!r.ok) {
+      let data = {};
+      try { data = await r.json(); } catch (e) { data = {}; }
+      window.alert(data.message || 'Could not save settings.');
+      return;
+    }
+    await loadOps();
+    renderAll();
+  }
+
+  function setTasksNote(text, kind) {
+    const note = $('tasks-note');
+    note.hidden = !text;
+    note.className = 'form-note' + (kind ? ' ' + kind : '');
+    note.textContent = text || '';
+  }
+
+  async function claimLead(dealIds) {
+    if (ops().preview) {
+      const map = Ops.ownershipMap(ops());
+      const viewer = ops().viewer;
+      for (const id of dealIds) {
+        const row = map[id];
+        if (!row || !row.owner_user_id) {
+          const next = (ops().ownership || []).filter((r) => r.deal_id !== id);
+          next.push({ deal_id: id, owner_user_id: viewer.id, owner_email: viewer.email });
+          state.ops.ownership = next;
+          const deal = dealById()[id];
+          setTasksNote('Claimed ' + ((deal && deal.name) || id) + '.', 'ok');
+          renderAll();
+          return;
+        }
+      }
+      setTasksNote('That lead is already assigned.', 'error');
+      return;
+    }
+    const r = await fetch(authPath('ops/leads/claim'), {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(dealIds.length === 1 ? { deal_id: dealIds[0] } : { deal_ids: dealIds }),
+    });
+    let data = {};
+    try { data = await r.json(); } catch (e) { data = {}; }
+    if (!r.ok) {
+      setTasksNote(data.message || 'Could not claim that lead.', 'error');
+      await loadOps();
+      renderAll();
+      return;
+    }
+    setTasksNote('Lead claimed.', 'ok');
+    await loadOps();
+    renderAll();
+  }
+
+  async function assignLead(dealId, ownerId) {
+    if (ops().preview) {
+      const next = (ops().ownership || []).filter((r) => r.deal_id !== dealId);
+      const person = Ops.personById(ops(), ownerId);
+      next.push({ deal_id: dealId, owner_user_id: ownerId, owner_email: person ? person.email : null });
+      state.ops.ownership = next;
+      renderAll();
+      return;
+    }
+    const r = await fetch(authPath('ops/leads/assign'), {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ deal_id: dealId, owner_user_id: ownerId }),
+    });
+    if (!r.ok) {
+      let data = {};
+      try { data = await r.json(); } catch (e) { data = {}; }
+      window.alert(data.message || 'Could not assign that lead.');
+    }
+    await loadOps();
+    renderAll();
+  }
+
+  function renderFunnel() {
+    const box = $('funnel-strip');
+    const L = layout();
+    const chips = [];
+    Ops.happyPathEdges(L).forEach((edge) => {
+      const stats = edgeStats(edge);
+      if (!stats) return;
+      const flag = (state.funnel || []).find((f) => f.edge_id === edge.id);
+      const chip = document.createElement('span');
+      chip.className = 'funnel-chip' + (flag ? ' is-alert' : '');
+      const name = document.createElement('span');
+      name.textContent = Array.isArray(edge.label) ? edge.label.join(' ') : (edge.label || edge.id);
+      const rate = document.createElement('span');
+      rate.className = 'rate';
+      rate.textContent = pct(stats.rate);
+      chip.append(name, rate);
+      if (flag && flag.stalled) {
+        const stuck = document.createElement('span');
+        stuck.textContent = flag.stuck + ' stuck';
+        chip.appendChild(stuck);
+      }
+      chips.push(chip);
+    });
+    box.replaceChildren(...chips);
+    box.hidden = chips.length === 0 || state.view !== 'flow';
+  }
+
+  function taskRows(deals, open) {
+    if (!deals.length) return '<tr><td colspan="4" class="empty">None right now.</td></tr>';
+    return deals.map((d) => {
+      const action = open
+        ? `<button type="button" class="btn claim-btn" data-deal-id="${esc(d.id)}">Claim</button>`
+        : `<span class="owner-badge is-mine">${esc(Ops.ownerLabel(d, ops()))}</span>`;
+      return `<tr data-deal-id="${esc(d.id)}"><td class="name">${esc(d.name)}</td><td>${esc(d.stage)}</td><td>${esc(d.next_step || '—')}</td><td>${action}</td></tr>`;
+    }).join('');
+  }
+
+  function renderTasks() {
+    const deals = state.payload.deals || [];
+    const mine = deals.filter((d) => Ops.isMine(d, ops()));
+    const open = deals.filter((d) => Ops.isUnassigned(d, ops()));
+    $('tasks-mine').querySelector('tbody').innerHTML = taskRows(mine, false);
+    $('tasks-open').querySelector('tbody').innerHTML = taskRows(open, true);
+    for (const btn of $('tasks-open').querySelectorAll('.claim-btn')) {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        claimLead([btn.dataset.dealId]);
+      });
+    }
+    for (const tr of $('tasks-view').querySelectorAll('tr[data-deal-id]')) {
+      tr.addEventListener('click', () => {
+        const deal = dealById()[tr.dataset.dealId];
+        if (!deal) return;
+        const node = (layout().nodes || []).find((n) => n.metric && n.metric.stage === deal.stage);
+        if (node) openNode(node);
+        state.dealId = deal.id;
+        renderDrawer();
+      });
+    }
+  }
+
+  function setView(view) {
+    state.view = view;
+    $('nav-flow').setAttribute('aria-current', view === 'flow' ? 'page' : 'false');
+    $('nav-tasks').setAttribute('aria-current', view === 'tasks' ? 'page' : 'false');
+    $('chart-scroll').hidden = view !== 'flow';
+    $('tasks-view').hidden = view !== 'tasks';
+    $('funnel-strip').hidden = view !== 'flow';
+    if (view === 'tasks') renderTasks();
+    else { renderChart(); renderFunnel(); }
+  }
+
+  function renderAll() {
+    renderKpis();
+    if (state.view === 'tasks') renderTasks();
+    else { renderChart(); renderFunnel(); }
+    renderFooter();
+    if (state.selection) renderDrawer();
+  }
+
+  async function loadOps() {
+    const fallback = (state.payload && state.payload.ops) ? state.payload.ops : Ops.emptyOps();
+    try {
+      const r = await fetch(authPath('ops'), { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+      if (r.ok) {
+        state.ops = await r.json();
+        return;
+      }
+    } catch (e) { /* static preview has no auth service */ }
+    state.ops = fallback;
+    if (state.session && state.ops.preview) {
+      state.ops.viewer = {
+        id: state.session.id,
+        email: state.session.email,
+        role: state.session.role,
+        name: state.session.email,
+      };
+      state.ops.can_edit = state.session.role === 'owner' || state.session.role === 'admin';
+    }
+  }
+
   function renderFooter() {
     const p = state.payload;
     const when = fmtDateTime(p.generated_at, tz());
@@ -1144,7 +1663,7 @@
 
   async function init() {
     bindAccount();
-    loadSession();
+    await loadSession();
     showState('Loading dashboard…');
     try {
       state.payload = await loadPayload();
@@ -1156,8 +1675,16 @@
     const periods = cfg().periods || [{ id: '30d' }, { id: '90d' }, { id: 'ytd' }];
     const qp = new URLSearchParams(location.search).get('period');
     state.period = periods.some((p) => p.id === qp) ? qp : (cfg().default_period || periods[0].id);
-    applyTheme(); renderPeriods(); renderKpis(); renderChart(); renderFooter();
+    await loadOps();
+    applyTheme(); renderPeriods(); renderKpis(); renderChart(); renderFunnel(); renderFooter();
 
+    $('nav-flow').addEventListener('click', () => setView('flow'));
+    $('nav-tasks').addEventListener('click', () => setView('tasks'));
+    $('grab-lead').addEventListener('click', () => {
+      const open = (state.payload.deals || []).filter((d) => Ops.isUnassigned(d, ops())).map((d) => d.id);
+      if (!open.length) { setTasksNote('No unassigned leads.', 'error'); return; }
+      claimLead(open);
+    });
     $('drawer-close').addEventListener('click', closeDrawer);
     $('scrim').addEventListener('click', closeDrawer);
     $('drawer-search').addEventListener('input', (e) => { state.query = e.target.value; renderDrawer(); });
@@ -1181,7 +1708,7 @@
     });
     window.addEventListener('resize', () => { fitChart(); hideTip(); });
     $('chart-scroll').addEventListener('scroll', hideTip);
-    window.ssDashboard = { state, setPeriod, openNode: (id) => openNode(findNode(id)), openEdge: (id) => openEdge(findEdge(id)), headline, nodeStats, edgeStats, messages: Msg };
+    window.ssDashboard = { state, setPeriod, setView, openNode: (id) => openNode(findNode(id)), openEdge: (id) => openEdge(findEdge(id)), headline, nodeStats, edgeStats, messages: Msg, ops: Ops };
   }
   init();
 })();

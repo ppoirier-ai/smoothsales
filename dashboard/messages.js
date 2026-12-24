@@ -9,7 +9,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  const CHANNELS = ['email', 'linkedin', 'sms', 'calendar', 'call', 'slack'];
+  const CHANNELS = ['email', 'linkedin', 'sms', 'calendar', 'call', 'slack', 'voice'];
   const CHANNEL_LABEL = {
     email: 'Email',
     linkedin: 'LinkedIn',
@@ -17,6 +17,7 @@
     calendar: 'Calendar',
     call: 'Call',
     slack: 'Slack',
+    voice: 'AI voice',
   };
   // Used when a template has {{variables}} but no sample_values entry for that name.
   const DEFAULT_SAMPLES = {
@@ -39,6 +40,15 @@
   function nodeMessages(node) {
     const list = node && Array.isArray(node.messages) ? node.messages : [];
     return list.filter((m) => m && typeof m === 'object' && (m.body || m.label));
+  }
+
+  function sequenceMessages(node) {
+    return nodeMessages(node).slice().sort((a, b) => {
+      const ta = a.touchpoint == null ? 99 : Number(a.touchpoint);
+      const tb = b.touchpoint == null ? 99 : Number(b.touchpoint);
+      if (ta !== tb) return ta - tb;
+      return String(a.label || a.id).localeCompare(String(b.label || b.id));
+    });
   }
 
   function sampleMap(message) {
@@ -144,6 +154,7 @@
     DEFAULT_SAMPLES: DEFAULT_SAMPLES,
     escapeHtml: escapeHtml,
     nodeMessages: nodeMessages,
+    sequenceMessages: sequenceMessages,
     sampleMap: sampleMap,
     hasPlaceholders: hasPlaceholders,
     canPreview: canPreview,

@@ -683,6 +683,12 @@ for (const rec of dealItems.flatMap(i => i.json.data)) {
     stage_entered_at: stageSince(rec, cfg) || attr(rec, F.stage_entered_at) || rec.created_at,
     created_at: rec.created_at, owner: ownerOf(rec), value: attr(rec, 'value'),
     next_step: attr(rec, F.next_step), next_step_date: attr(rec, F.next_step_date), ...extra,
+    contact_name: extra.contact_name || attr(rec, 'contact_name'),
+    contact_email: extra.contact_email || attr(rec, 'email'),
+    contact_phone: extra.contact_phone || attr(rec, 'phone'),
+    contact_title: extra.contact_title || attr(rec, 'job_title'),
+    recommended_entry: extra.recommended_entry || null,
+    stakeholder_roles: extra.stakeholder_roles || null,
     crm_url: tpl ? tpl.replace('{id}', id) : (rec.web_url || null) });
 }
 const changes = (typeof hist.changes === 'string' ? JSON.parse(hist.changes) : hist.changes) || [];
@@ -906,8 +912,9 @@ def caddy_host_snippet(client, token, domain, has_font=False):
         raise SystemExit("dashboard.custom_domain is required for a hostname site block")
     return HOST_TPL.format(domain=domain, cid=client, token=token, csp="" if has_font else CSP)
 
-MESSAGE_CHANNELS = ("email", "linkedin", "sms", "calendar", "call", "slack")
+MESSAGE_CHANNELS = ("email", "linkedin", "sms", "calendar", "call", "slack", "voice")
 _VAR_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*$")
+NODE_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,40}$")
 
 def _check_message(msg, where):
     """Validate one dashboard message template. Raises SystemExit with a path-like where."""
@@ -923,6 +930,14 @@ def _check_message(msg, where):
         raise SystemExit("%s: subject must be a string" % where)
     if "notes" in msg and msg["notes"] is not None and not isinstance(msg["notes"], str):
         raise SystemExit("%s: notes must be a string" % where)
+    if "touchpoint" in msg and msg["touchpoint"] is not None:
+        if isinstance(msg["touchpoint"], bool) or not isinstance(msg["touchpoint"], int) or not (1 <= msg["touchpoint"] <= 20):
+            raise SystemExit("%s: touchpoint must be an integer 1-20" % where)
+    if "day_offset" in msg and msg["day_offset"] is not None:
+        if isinstance(msg["day_offset"], bool) or not isinstance(msg["day_offset"], int) or not (0 <= msg["day_offset"] <= 365):
+            raise SystemExit("%s: day_offset must be an integer 0-365" % where)
+    if "active" in msg and not isinstance(msg["active"], bool):
+        raise SystemExit("%s: active must be true or false" % where)
     samples = msg.get("sample_values", None)
     if samples is not None:
         if not isinstance(samples, dict):
@@ -986,6 +1001,47 @@ def attach_node_messages(layout, messages_map):
         _check_message_list(own, "layout node %s messages" % n["id"])
     return layout
 
+def attach_node_settings(layout, settings_map):
+    """Copy dashboard.node_settings onto layout nodes. Missing keys keep layout defaults."""
+    settings_map = settings_map or {}
+    if not isinstance(settings_map, dict):
+        raise SystemExit("dashboard.node_settings must be an object keyed by layout node id")
+    nodes = {n["id"]: n for n in (layout.get("nodes") or []) if isinstance(n, dict) and n.get("id")}
+    for nid, settings in settings_map.items():
+        if nid not in nodes:
+            raise SystemExit("dashboard.node_settings key %r is not a layout node id" % nid)
+        nodes[nid]["settings"] = _check_node_settings(settings, "dashboard.node_settings[%s]" % nid)
+    for n in layout.get("nodes") or []:
+        own = n.get("settings")
+        if own:
+            n["settings"] = _check_node_settings(own, "layout node %s settings" % n.get("id"))
+    return layout
+
+def _check_node_settings(settings, where):
+    if not isinstance(settings, dict):
+        raise SystemExit("%s must be an object" % where)
+    handling = settings.get("handling", "manual")
+    if handling not in ("manual", "automated"):
+        raise SystemExit("%s: handling must be manual or automated" % where)
+    kind = settings.get("kind", "human")
+    if kind not in ("human", "messaging", "ai_voice", "decision"):
+        raise SystemExit("%s: kind must be human, messaging, ai_voice, or decision" % where)
+    share = settings.get("test_share_pct", None)
+    if share is not None:
+        if isinstance(share, bool) or not isinstance(share, int) or not (0 <= share <= 100):
+            raise SystemExit("%s: test_share_pct must be an integer 0-100" % where)
+    live = settings.get("live_dialing", False)
+    if live not in (False, True):
+        raise SystemExit("%s: live_dialing must be true or false" % where)
+    if live:
+        raise SystemExit("%s: live_dialing must stay false until a telephony provider is configured" % where)
+    out = {"handling": handling, "kind": kind, "live_dialing": False}
+    if share is not None:
+        out["test_share_pct"] = share
+    elif kind == "ai_voice":
+        out["test_share_pct"] = 20
+    return out
+
 def dashboard_snippets(client, cfg, cdir):
     """Embeds the layout file into client.json's dashboard block and writes the Caddy snippet. Returns the token."""
     D = cfg.get("dashboard")
@@ -1001,8 +1057,9 @@ def dashboard_snippets(client, cfg, cdir):
     lf = cdir / D.get("layout_file", "dashboard-layout.json")
     if not lf.exists(): raise SystemExit("dashboard.layout_file not found: %s" % lf)
     D["layout"] = json.loads(lf.read_text())
-    # dashboard.messages is authoring-only. The page reads layout node "messages".
+    # dashboard.messages / node_settings are authoring-only. The page reads them on layout nodes.
     attach_node_messages(D["layout"], D.pop("messages", None))
+    attach_node_settings(D["layout"], D.pop("node_settings", None))
     tok = str(D.get("webhook_path_token", ""))
     ok_tok = bool(tok) and "REPLACE_" not in tok
     generated = ROOT / "deploy" / "dashboards" / ("%s.caddy" % client)

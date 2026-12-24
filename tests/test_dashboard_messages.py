@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import build_workflows as bw  # noqa: E402
 import dashboard_preview as dp  # noqa: E402
 
-CHANNELS = {"email", "linkedin", "sms", "calendar", "call", "slack"}
+CHANNELS = {"email", "linkedin", "sms", "calendar", "call", "slack", "voice"}
 REQUIRED = {"id", "label", "channel", "trigger", "body"}
 NODE = shutil.which("node") or "/exec-daemon/node"
 
@@ -89,7 +89,7 @@ class ExamplePayloadTests(unittest.TestCase):
 
     def test_customer_facing_nodes_have_templates(self):
         nodes = {n["id"]: n for n in self.payload["dashboard"]["layout"]["nodes"]}
-        for nid, minimum in (("ch_out", 1), ("contacted", 3), ("discovery", 2), ("proposal", 1)):
+        for nid, minimum in (("ch_out", 1), ("contacted", 7), ("discovery", 2), ("proposal", 1), ("ai_voice", 1)):
             msgs = nodes[nid].get("messages") or []
             self.assertGreaterEqual(len(msgs), minimum, nid)
             for m in msgs:
@@ -124,8 +124,10 @@ class ExamplePayloadTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             site = dp.build("example", tmp, now=dt.datetime(2026, 6, 1, tzinfo=dt.timezone.utc))
             self.assertTrue((site / "messages.js").is_file())
+            self.assertTrue((site / "ops.js").is_file())
             html = (site / "index.html").read_text()
             self.assertLess(html.index("messages.js"), html.index("app.js"))
+            self.assertLess(html.index("ops.js"), html.index("app.js"))
             data = json.loads((site / "data.json").read_text())
             contacted = next(n for n in data["dashboard"]["layout"]["nodes"] if n["id"] == "contacted")
             self.assertGreaterEqual(len(contacted["messages"]), 3)

@@ -636,7 +636,10 @@
           "id": "touch-1-intro",
           "label": "Touch 1 — Intro email",
           "channel": "email",
-          "trigger": "Sent when a deal moves from Target list to Contacted",
+          "trigger": "Day 0, when a deal moves from Target list to Contacted",
+          "touchpoint": 1,
+          "day_offset": 0,
+          "active": true,
           "subject": "{{company}} and {{problem}}",
           "body": "Hi {{first_name}},\n\nI noticed {{company}} and wanted to ask a direct question: is {{problem}} something your team is still handling by hand?\n\nIf it is, I can show how Example Co handles it in 20 minutes. You can pick a time here: {{booking_link}}\n\n{{sender_name}}\nExample Co",
           "sample_values": {
@@ -649,10 +652,29 @@
           "notes": "Keep it under 80 words. Do not add product claims, numbers, or customer names that are not in this template."
         },
         {
-          "id": "touch-2-bump",
-          "label": "Touch 2 — Bump",
+          "id": "touch-2-linkedin",
+          "label": "Touch 2 — LinkedIn note",
+          "channel": "linkedin",
+          "trigger": "Day 2 if no reply",
+          "touchpoint": 2,
+          "day_offset": 2,
+          "active": true,
+          "body": "Hi {{first_name}} — following the note I sent about {{problem}} at {{company}}. Happy to stay out of the inbox if this is not a priority.",
+          "sample_values": {
+            "first_name": "Jordan",
+            "company": "Acme",
+            "problem": "manual handoffs between quoting and production"
+          },
+          "notes": "Short connection note. Do not paste the full email."
+        },
+        {
+          "id": "touch-3-bump",
+          "label": "Touch 3 — Bump",
           "channel": "email",
           "trigger": "Day 3 if no reply",
+          "touchpoint": 3,
+          "day_offset": 3,
+          "active": true,
           "subject": "Re: {{company}} and {{problem}}",
           "body": "Hi {{first_name}},\n\nFollowing up in case this got buried. Even a one-line answer would help: is {{problem}} a real issue at {{company}}?\n\nIf it is, you can book 20 minutes here: {{booking_link}}\n\n{{sender_name}}",
           "sample_values": {
@@ -665,10 +687,82 @@
           "notes": "Same thread. Do not change the ask or the booking link."
         },
         {
+          "id": "touch-4-call",
+          "label": "Touch 4 — Call",
+          "channel": "call",
+          "trigger": "Day 5 if no reply",
+          "touchpoint": 4,
+          "day_offset": 5,
+          "active": true,
+          "body": "Call {{first_name}} at {{company}}. Confirm you have the right person, ask whether {{problem}} is real, and offer a 20-minute discovery call. If they ask, say a person from Example Co is following up.",
+          "sample_values": {
+            "first_name": "Jordan",
+            "company": "Acme",
+            "problem": "manual handoffs between quoting and production"
+          },
+          "notes": "Human call. Leave a short voicemail only if nobody answers. Do not invent a prior conversation."
+        },
+        {
+          "id": "touch-5-sms",
+          "label": "Touch 5 — SMS check-in",
+          "channel": "sms",
+          "trigger": "Day 7 if no reply",
+          "touchpoint": 5,
+          "day_offset": 7,
+          "active": true,
+          "body": "Hi {{first_name}}, {{sender_name}} from Example Co. Still worth a short look at {{problem}}? {{booking_link}}",
+          "sample_values": {
+            "first_name": "Jordan",
+            "sender_name": "Alex",
+            "problem": "manual handoffs between quoting and production",
+            "booking_link": "https://example.com/book"
+          },
+          "notes": "One SMS. No attachments."
+        },
+        {
+          "id": "touch-6-value",
+          "label": "Touch 6 — Value email",
+          "channel": "email",
+          "trigger": "Day 10 if no reply",
+          "touchpoint": 6,
+          "day_offset": 10,
+          "active": true,
+          "subject": "A short outline for {{company}}",
+          "body": "Hi {{first_name}},\n\nIf {{problem}} is on the list this quarter, I can send a one-page outline of how Example Co usually starts. No deck unless you ask.\n\n{{booking_link}}\n\n{{sender_name}}",
+          "sample_values": {
+            "first_name": "Jordan",
+            "company": "Acme",
+            "problem": "manual handoffs between quoting and production",
+            "sender_name": "Alex",
+            "booking_link": "https://example.com/book"
+          },
+          "notes": "Offer the outline. Do not attach a proposal."
+        },
+        {
+          "id": "touch-7-breakup",
+          "label": "Touch 7 — Breakup email",
+          "channel": "email",
+          "trigger": "Day 14 if no reply",
+          "touchpoint": 7,
+          "day_offset": 14,
+          "active": true,
+          "subject": "Close the loop on {{company}}?",
+          "body": "Hi {{first_name}},\n\nI have not heard back, so I will close the loop. If {{problem}} becomes a priority later, the same booking link still works: {{booking_link}}\n\n{{sender_name}}",
+          "sample_values": {
+            "first_name": "Jordan",
+            "company": "Acme",
+            "problem": "manual handoffs between quoting and production",
+            "sender_name": "Alex",
+            "booking_link": "https://example.com/book"
+          },
+          "notes": "Last touch in the sequence. After this, move the deal to Nurture if there is still no reply."
+        },
+        {
           "id": "objection-reply",
           "label": "Objection reply",
           "channel": "email",
           "trigger": "Drafted when a reply says the timing is wrong",
+          "active": true,
           "subject": "Re: {{company}} and {{problem}}",
           "body": "Hi {{first_name}},\n\nTotally fair — timing matters.\n\nI will check back next quarter unless you would rather I close the loop now. If a 20-minute look would still be useful later, the same link works: {{booking_link}}\n\n{{sender_name}}",
           "sample_values": {
@@ -679,6 +773,25 @@
             "booking_link": "https://example.com/book"
           },
           "notes": "Acknowledge the objection first. Do not argue, and do not invent a discount."
+        }
+      ],
+      "ai_voice": [
+        {
+          "id": "ai-voice-prescreen",
+          "label": "AI voice pre-screen script",
+          "channel": "voice",
+          "trigger": "Optional early-funnel test share, default 20% of eligible outreach",
+          "active": true,
+          "subject": "System prompt — AI disclosure required",
+          "body": "You are an AI assistant calling on behalf of Example Co. Start by saying you are an AI, not a person.\n\n1. Identify the point of contact: ask for {{first_name}} or the {{role}} at {{company}}.\n2. Check the pain point: ask whether {{problem}} is a current issue.\n3. If it is, offer a human discovery call and share {{booking_link}}. Do not run the discovery call yourself.\n4. If it is not, thank them and end the call.\n\nNever claim to be human. Never invent pricing, customers, or results.",
+          "sample_values": {
+            "first_name": "Jordan",
+            "company": "Acme",
+            "role": "operations lead",
+            "problem": "manual handoffs between quoting and production",
+            "booking_link": "https://example.com/book"
+          },
+          "notes": "AI disclosure is mandatory on every call. Live dialing requires an external telephony/voice provider (for example Twilio plus a voice model) and is disabled by default."
         }
       ],
       "discovery": [
@@ -728,6 +841,13 @@
           "notes": "Do not restate a price that is not already in the proposal. One follow-up, then wait."
         }
       ]
+    },
+    // Per-node handling. Site visit is a human step with no outbound template.
+    // AI voice test_share_pct defaults to 20. live_dialing stays false.
+    "node_settings": {
+      "sitevisit": { "kind": "human", "handling": "manual", "live_dialing": false },
+      "ai_voice": { "kind": "ai_voice", "handling": "manual", "test_share_pct": 20, "live_dialing": false },
+      "contacted": { "kind": "messaging", "handling": "manual", "live_dialing": false }
     },
     // Random path segment of the data webhook: https://<n8n>/webhook/ss/<client_id>/dashboard/<token>. Treat like a password.
     // Generate with: openssl rand -hex 16. Caddy adds it for you, so browsers never see it.
